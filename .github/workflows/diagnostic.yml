@@ -1,0 +1,39 @@
+name: Diagnostic Railsbox
+on:
+  workflow_call:
+    inputs:
+      base:
+        type: string
+        default: "3.3-r2"
+      app-path:
+        type: string
+        default: "."
+      railsbox-ref:
+        type: string
+        default: "main"
+
+jobs:
+  diagnostic:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: application
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: pinfada/railsbox
+          ref: ${{ inputs.railsbox-ref }}
+          path: railsbox
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 22
+      - name: Compatibilité de l’application
+        working-directory: railsbox
+        env:
+          APP_PATH: ${{ inputs.app-path }}
+          BASE: ${{ inputs.base }}
+        run: bash tools/diagnostic.sh "$GITHUB_WORKSPACE/application/$APP_PATH" "$BASE" sandbox >/dev/null

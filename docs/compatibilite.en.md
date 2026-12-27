@@ -6,11 +6,15 @@ What railsbox supports, what it refuses explicitly, and the limits that follow f
 
 ---
 
+## Check a project before building
+
+Use the [starter workflow](sandbox.yml) with **Publier** unchecked. The compatibility job runs with read access and shares the build’s checks. The summary includes the Ruby requirement, database, asset pipeline, warnings and remedies. A blocking finding stops the build before installing packages or downloading VM images. It does not test the actual boot.
+
 ## What is supported
 
 | | Status |
 | --- | --- |
-| **Ruby** | public base `3.3-r2`: Ruby 3.3.12. Ruby 3.4.3 and 4.0.3 are qualified locally on complete bases, but become usable by the public workflow only after those bases are published and registered. |
+| **Ruby** | Default 3.3.12 (`3.3-r2`). Other published versions — [3.4.3](https://github.com/pinfada/railsbox/actions/runs/52035902155) (`3.4`), [4.0.3](https://github.com/pinfada/railsbox/actions/runs/52035921595) (`4.0`), [4.0.10](https://github.com/pinfada/railsbox/actions/runs/52035924544) (`4.0.10`) |
 | **SQLite** | validated end to end: `rails new` + Propshaft + importmap, published and booting online |
 | **PostgreSQL** | supported on the split base/app path, from base `3.3-r2` onward (the workflow default) |
 | **MySQL / MariaDB** | not supported: the build stops with an explicit report |

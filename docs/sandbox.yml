@@ -1,0 +1,29 @@
+name: Railsbox
+on:
+  workflow_dispatch:
+    inputs:
+      publier:
+        description: "Publier le code et les données de démonstration sur GitHub Pages"
+        type: boolean
+        default: false
+      base:
+        description: "Base Ruby"
+        type: choice
+        options: ["3.3-r2", "3.3-r3", "3.4", "4.0", "4.0.10"]
+        default: "3.3-r2"
+
+jobs:
+  diagnostic:
+    if: ${{ !inputs.publier }}
+    uses: pinfada/railsbox/.github/workflows/diagnostic.yml@main
+    permissions:
+      contents: read
+    with:
+      base: ${{ inputs.base }}
+  publication:
+    if: ${{ inputs.publier }}
+    uses: pinfada/railsbox/.github/workflows/construire-sandbox.yml@main
+    permissions:
+      contents: write
+    with:
+      base: ${{ inputs.base }}

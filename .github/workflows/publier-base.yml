@@ -66,6 +66,27 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # Une branche immuable par nouvelle base pour ne pas agrandir le site Pages.
+      - name: Vérification de la destination
+        if: ${{ inputs.push }}
+        env:
+          TAG: ${{ inputs.tag }}
+          RUBY: ${{ inputs.ruby }}
+          ASSETS_REPO: ${{ inputs.assets-repo }}
+        run: |
+          set -eu
+          case "$TAG" in
+            3.4|4.0|4.0.10)
+              case "$TAG:$RUBY" in
+                3.4:3.4.3|4.0:4.0.3|4.0.10:4.0.10) ;;
+                *) echo "::error::Version de Ruby incompatible avec le tag"; exit 1 ;;
+              esac
+              ref="$(git ls-remote --heads "https://github.com/$ASSETS_REPO.git" "refs/heads/base-$TAG")"
+              [ -z "$ref" ] || { echo "::error::Branche de base déjà publiée"; exit 1; }
+              echo "BRANCHE_BASE=base-$TAG" >> "$GITHUB_ENV"
+              ;;
+          esac
+
       - name: Construction de la base i386
         run: |
           set -o pipefail
@@ -334,6 +355,16 @@ jobs:
           ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
 
           distant="git@github.com:${ASSETS_REPO}.git"
+          if [ -n "${BRANCHE_BASE:-}" ]; then
+            cd publication
+            git init -q -b "$BRANCHE_BASE"
+            git config user.email "actions@github.com"
+            git config user.name "railsbox CI"
+            git add -- "$version"
+            git commit -qm "Artefacts $version (railsbox@${{ github.sha }})"
+            git push "$distant" "HEAD:refs/heads/$BRANCHE_BASE"
+            exit 0
+          fi
           git clone --depth 1 --branch gh-pages "$distant" publie 2>/dev/null || {
             echo "Aucune branche gh-pages : première publication."
             mkdir -p publie && git -C publie init -q -b gh-pages
@@ -369,6 +400,9 @@ jobs:
         run: |
           proprietaire="${{ inputs.assets-repo }}"
           racine="https://${proprietaire%%/*}.github.io/${proprietaire##*/}/base-${{ inputs.tag }}"
+          if [ -n "${BRANCHE_BASE:-}" ]; then
+            racine="https://raw.githubusercontent.com/$proprietaire/$BRANCHE_BASE/$BRANCHE_BASE"
+          fi
           {
             echo "## Base ${{ inputs.tag }} publiée"
             echo ""

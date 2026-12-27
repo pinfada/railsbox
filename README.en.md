@@ -43,7 +43,18 @@ unofficial demonstration, application source unchanged.
 
 ## Get started in 5 minutes
 
-### 1. Add the workflow
+### 1. Check compatibility before publishing
+
+1. In your Rails repository, open **Add file → Create new file** and enter `.github/workflows/sandbox.yml`.
+2. Copy the [complete template](docs/sandbox.yml) and commit it on your default branch. Keep any existing workflow.
+3. Go to **Actions → Railsbox → Run workflow** and leave **Publier** unchecked. This reads the project without installing its dependencies, building a VM or publishing files.
+4. Read the run summary. Fix any blockers and run the check again. A clean report cannot guarantee that Rails will boot.
+
+**To publish**, make sure you can share the code and data and replace the `gh-pages` branch. Run the same workflow with **Publier** checked. The build repeats the check before downloading the base.
+
+<details>
+<summary>Alternative for automatic publication on push</summary>
+
 
 In your Rails repository, create `.github/workflows/sandbox.yml`:
 
@@ -68,6 +79,8 @@ The railsbox repository is public: any repository can reference this workflow.
 > simply looks absent. When in doubt, run the first build manually (_Run
 > workflow_ button).
 
+</details>
+
 > **`@main` moves.** For a demo you show to other people, pin a release:
 > `…/construire-sandbox.yml@v2.3.0`
 > ([all releases](https://github.com/pinfada/railsbox/releases)). The version in use is printed on the first
@@ -85,7 +98,7 @@ The railsbox repository is public: any repository can reference this workflow.
 
 ### 2. Enable GitHub Pages on the `gh-pages` branch
 
-Push first: the initial build is what **creates** `gh-pages`.
+Wait for the first publication to create `gh-pages`.
 
 _Settings → Pages → Source: Deploy from a branch → `gh-pages` / `(root)`._
 Every build republishes your demo at `https://<account>.github.io/<repo>/`.
@@ -116,7 +129,7 @@ depending on your application. Details in
 
 |                        |                                                                                                  |
 | ---------------------- | -------------------------------------------------------------------------------------------------- |
-| **Ruby**               | published: 3.3.12 (`3.3-r2`); 3.4.3 qualified locally, pending a public base                       |
+| **Ruby** | 3.3.12 (`3.3-r2`, `3.3-r3`), 3.4.3 (`3.4`), 4.0.3 (`4.0`), 4.0.10 (`4.0.10`) |
 | **Databases**          | SQLite and PostgreSQL; MySQL/MariaDB refused with an explicit report                                |
 | **Front-end managers** | npm, pnpm and yarn through Corepack; Bun 1.4 from `bun.lock` or `bun.lockb`                           |
 | **Assets**             | importmap, Propshaft, Sprockets, Tailwind, dart-sass, npm chains (esbuild, cssbundling, jsbundling) |

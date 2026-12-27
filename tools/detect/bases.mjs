@@ -1,4 +1,4 @@
-// Ce que chaque image de base PUBLIÉE fournit réellement comme Ruby.
+// Versions Ruby des bases connues, y compris les candidates en qualification.
 //
 // Pourquoi cette table existe. La base est mutualisée et immuable (ADR 0004) :
 // son interpréteur Ruby est compilé une fois pour toutes à sa construction, et
@@ -16,13 +16,18 @@
 // Publier une nouvelle base sans l'ajouter ici ne casse rien : une base
 // inconnue neutralise simplement la vérification (voir baseRubyVersion).
 
-/** Ruby fourni par chaque version de base publiée sur GHCR. */
+/** Bases proposées dans le modèle de démarrage, par ordre de préférence. */
+export const STARTER_BASES = Object.freeze(["3.3-r2", "3.3-r3", "3.4", "4.0.10", "4.0"]);
+
+/** Correspondances de versions. Cette table ne garantit pas la disponibilité publique. */
 export const BASE_RUBY_VERSIONS = Object.freeze({
   3.3: "3.3.12",
   "3.3-r2": "3.3.12",
   "3.3-r3": "3.3.12",
+  3.4: "3.4.3",
   "4.0": "4.0.3",
   "4.0.6": "4.0.6",
+  "4.0.10": "4.0.10",
 });
 
 /**

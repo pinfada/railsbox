@@ -28,9 +28,9 @@ on:
         type: string
         default: "3.3-r2"
       assets-url:
-        description: "Racine du dépôt d'artefacts railsbox"
+        description: "Racine des artefacts (vide pour choisir selon la base)"
         type: string
-        default: "https://pinfada.github.io/railsbox-assets"
+        default: ""
       base-image:
         description: "Image de construction (doit correspondre à `base`)"
         type: string
@@ -115,7 +115,7 @@ jobs:
       # Sur déclenchement planifié, les entrées sont vides : le défaut est
       # redonné ici, sans quoi la recette hebdomadaire viserait une base « ».
       VB_BASE: ${{ inputs.base || '3.3-r2' }}
-      VB_ASSETS_URL: ${{ inputs.assets-url || 'https://pinfada.github.io/railsbox-assets' }}
+      VB_ASSETS_URL: ${{ inputs.assets-url }}
       VB_BASE_IMAGE: ${{ inputs.base-image || 'ghcr.io/pinfada/railsbox-base' }}
       # L'étage amd64 de précompilation s'appuie sur deux capacités de BuildKit :
       # le contexte de build nommé et la sortie locale. Le runner l'active par
@@ -135,7 +135,11 @@ jobs:
       - name: Réassemblage du rootfs de base
         run: |
           set -eu
-          racine="${VB_ASSETS_URL}/base-${VB_BASE}"
+          assets="$VB_ASSETS_URL"
+          if [ -z "$assets" ]; then
+            assets="$(node tools/detect/assets-url.mjs "$VB_BASE")"
+          fi
+          racine="${assets}/base-${VB_BASE}"
           base="base-${VB_BASE}"
           mkdir -p public/disks
           node tools/build-v86-image/assemble-artifact.mjs \

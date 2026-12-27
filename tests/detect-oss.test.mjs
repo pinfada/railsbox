@@ -22,7 +22,7 @@
 // rouge pour des raisons qui ne nous concernent pas.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -57,7 +57,7 @@ const APPLICATIONS = Object.freeze([
       stage: "amd64",
       npm: true,
       binaryGems: [],
-      blockingCodes: [],
+      blockingCodes: ["ruby-version-incompatible"],
     },
   },
 ]);
@@ -78,9 +78,19 @@ for (const { dossier, depot, attendu } of APPLICATIONS) {
       assert.equal(manifest.assets.stage, attendu.stage);
       assert.equal(manifest.assets.npm, attendu.npm);
       assert.deepEqual([...manifest.assets.binaryGems], attendu.binaryGems);
-      // Ces dépôts avancent sans nous. rubygems.org exige désormais Ruby 4,
-      // que les bases publiées ne fournissent pas encore : ce refus est attendu
-      // et ne doit pas masquer une régression du classement des assets.
+      // Les deux Gemfile imposent le patch de .ruby-version. On vérifie
+      // séparément le refus sur la base par défaut et la base correspondante.
+      const version = readFileSync(join(appDir, ".ruby-version"), "utf8").trim();
+      assert.equal(manifest.ruby, version);
+      assert.deepEqual(manifest.rubyRequirement?.requirements, [version]);
+      if (version === "4.0.10") {
+        const adapte = await detectApp(appDir, { base: version });
+        assert.deepEqual(
+          adapte.findings.filter((f) => f.severity === "blocking"),
+          [],
+        );
+        assert.equal(adapte.manifest.baseRuby, version);
+      }
       const blockingCodes = findings
         .filter(({ severity }) => severity === "blocking")
         .map(({ code }) => code)

@@ -6,11 +6,15 @@ Ce que railsbox prend en charge, ce qu'il refuse explicitement, et les limites q
 
 ---
 
+## Vérifier un projet avant de construire
+
+Lancez le [workflow de démarrage](sandbox.yml) avec **Publier** décoché. Le diagnostic utilise un accès en lecture et les mêmes contrôles que la construction. Le résumé indique la contrainte Ruby, la base de données, les assets, les avertissements et les remèdes. Un blocage interrompt la construction avant l’installation des paquets et le téléchargement de la VM. Cette analyse ne teste pas le démarrage réel.
+
 ## Ce qui est pris en charge
 
 | | État |
 | --- | --- |
-| **Ruby** | base publique `3.3-r2` : Ruby 3.3.12. Ruby 3.4.3 et 4.0.3 sont qualifiés localement sur des bases complètes, mais ne deviennent utilisables par le workflow public qu'après publication et référencement de ces bases. |
+| **Ruby** | Par défaut 3.3.12 (`3.3-r2`). Autres versions publiées — [3.4.3](https://github.com/pinfada/railsbox/actions/runs/52035902155) (`3.4`), [4.0.3](https://github.com/pinfada/railsbox/actions/runs/52035921595) (`4.0`), [4.0.10](https://github.com/pinfada/railsbox/actions/runs/52035924544) (`4.0.10`) |
 | **SQLite** | validé de bout en bout : `rails new` + Propshaft + importmap, publié et bootant en ligne |
 | **PostgreSQL** | pris en charge sur la voie découplée, à partir de la base `3.3-r2` (la valeur par défaut du workflow) |
 | **MySQL / MariaDB** | non supporté : la construction s'arrête avec un rapport explicite |

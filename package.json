@@ -11,6 +11,7 @@
     "test:e2e": "playwright test",
     "test:securite": "playwright test --config playwright.securite.config.mjs",
     "test:live": "playwright test --config playwright.live.config.mjs",
+    "test:mobile": "node tools/mesurer-mobile.mjs",
     "test:bridage": "playwright test --config playwright.bridage.config.mjs",
     "lint": "eslint .",
     "lint:shell": "node tools/lint-shell.mjs",

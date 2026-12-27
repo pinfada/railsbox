@@ -94,10 +94,12 @@ test("build-app-disk confie la référence complète au détecteur", () => {
   assert.match(script, /\$\{BASE_IMAGE:\+--base "\$BASE_IMAGE"\}/);
 });
 
-test("baseRubyVersion ne répond que pour une base publiée", () => {
+test("baseRubyVersion distingue les versions connues et les tags inconnus", () => {
   assert.equal(baseRubyVersion("3.3-r2"), "3.3.12");
+  assert.equal(baseRubyVersion("3.4"), "3.4.3");
   assert.equal(baseRubyVersion("4.0"), "4.0.3");
   assert.equal(baseRubyVersion("4.0.6"), "4.0.6");
+  assert.equal(baseRubyVersion("4.0.10"), "4.0.10");
   assert.equal(baseRubyVersion("4.0-r9"), null);
 });
 
@@ -325,4 +327,25 @@ test("3.3-r3 est CONNUE, sans devenir le défaut", () => {
   // aucune raison de le payer, et déplacer le défaut le lui imposerait en
   // silence. Les autres épinglent r3 explicitement, au dispatch.
   assert.equal(DEFAULT_BASE, "3.3-r2", "le défaut ne suit PAS la dernière base publiée");
+});
+
+test("le diagnostic indique le tag du bon patch Ruby et vérifie le nouveau choix", async () => {
+  for (const [version, tag] of [
+    ["3.4.3", "3.4"],
+    ["4.0.3", "4.0"],
+    ["4.0.10", "4.0.10"],
+  ]) {
+    const dir = await createApp({
+      Gemfile: 'ruby "' + version + '"\ngem "rails"\n',
+      "Gemfile.lock": LOCK,
+    });
+    const refus = await detectApp(dir, { base: "3.3-r2" });
+    assert.ok(
+      findByCode(refus.findings, "ruby-version-incompatible").message.includes(
+        "base « " + tag + " »",
+      ),
+    );
+    const choix = await detectApp(dir, { base: tag });
+    assert.equal(findByCode(choix.findings, "ruby-version-incompatible"), undefined);
+  }
 });

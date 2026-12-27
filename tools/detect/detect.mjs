@@ -5,7 +5,7 @@ import { readFile, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { detectOutputDirs } from "./asset-output.mjs";
 import { NPM_LOCKFILES, planAssets } from "./assets.mjs";
-import { DEFAULT_BASE, resolveBase } from "./bases.mjs";
+import { DEFAULT_BASE, resolveBase, STARTER_BASES, baseRubyVersion } from "./bases.mjs";
 import { absolutePathFindings, scanAbsolutePaths } from "./chemins-absolus-js.mjs";
 import { etatFichierSeeds } from "./donnees-demo.mjs";
 import { SEVERITY, createFinding } from "./findings.mjs";
@@ -424,6 +424,13 @@ function checkRubyRequirement({ gemfile, rubyVersionFile, base }) {
   const verdict = satisfiesRubyRequirement(base.ruby, requirement.requirements);
   if (verdict !== false) return { requirement, findings: [] };
   const declared = requirement.requirements.join(", ");
+  const compatible = STARTER_BASES.find(
+    (tag) => satisfiesRubyRequirement(baseRubyVersion(tag), requirement.requirements) === true,
+  );
+  const piste = compatible
+    ? ` Sélectionnez la base « ${compatible} » (Ruby ${baseRubyVersion(compatible)}) puis relancez le diagnostic.`
+    : " Aucune base du modèle de démarrage ne satisfait cette contrainte.";
+
   return {
     requirement,
     findings: [
@@ -431,7 +438,7 @@ function checkRubyRequirement({ gemfile, rubyVersionFile, base }) {
         SEVERITY.BLOCKING,
         "ruby-version-incompatible",
         `Le Gemfile exige Ruby « ${declared} » (source : ${requirement.source}) ; ` +
-          `la base ${base.version} fournit ${base.ruby}.`,
+          `la base ${base.version} fournit ${base.ruby}.${piste}`,
         { required: declared, provided: base.ruby, base: base.version },
       ),
     ],

@@ -36,9 +36,9 @@ on:
         type: string
         default: "3.3-r2"
       assets-url:
-        description: "Racine du dépôt d'artefacts railsbox"
+        description: "Racine des artefacts (vide pour choisir selon la base)"
         type: string
-        default: "https://pinfada.github.io/railsbox-assets"
+        default: ""
       base-image:
         description: "Image de construction (doit correspondre à `base`)"
         type: string
@@ -201,8 +201,6 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: railsbox/package-lock.json
-      - run: npm ci
-        working-directory: railsbox
 
       - name: Paramètres de la construction
         id: parametres
@@ -220,6 +218,9 @@ jobs:
           # sauts de ligne compris : une seule ligne en sort, toujours.
           base="$(printf '%s' "$IN_BASE" | tr -c 'a-zA-Z0-9._-' '-')"
           assets="$(printf '%s' "$IN_ASSETS_URL" | tr -c 'a-zA-Z0-9._:/-' '-')"
+          if [ -z "$assets" ]; then
+            assets="$(node railsbox/tools/detect/assets-url.mjs "$base")"
+          fi
           # Via GITHUB_ENV et non GITHUB_OUTPUT : les étapes suivantes lisent
           # des variables d'environnement, jamais une interpolation d'entrée
           # dans le texte de leur script.
@@ -256,19 +257,7 @@ jobs:
           # Sans lui, une égalité stricte (ruby "3.3.10") n'échouait qu'au
           # bundle install de app.Dockerfile — Bundler::RubyVersionMismatch,
           # plusieurs minutes après le début de la construction.
-          if ! node tools/build-v86-image/manifest-to-args.mjs \
-                 "$app" "$SB_NOM" --base "$SB_VERSION_BASE" > plan.env 2> plan.txt; then
-            cat plan.txt >&2
-            {
-              echo "### Construction refusée"
-              echo ""
-              echo '```'
-              cat plan.txt
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
-          cat plan.txt
+          bash tools/diagnostic.sh "$app" "$SB_VERSION_BASE" "$SB_NOM" > plan.env
           # Les valeurs sont déjà entre apostrophes (manifest-to-args.mjs) :
           # sourcer ce fragment n'évalue jamais un $(commande) d'un railsbox.yml.
           . ./plan.env
@@ -284,7 +273,10 @@ jobs:
             echo "| Outils d'assets sans binaire i386 | ${BINARY_ASSET_GEMS:-aucun} |"
             echo "| Scripts npm de build | ${ASSET_SCRIPTS:-aucun} |"
           } >> "$GITHUB_STEP_SUMMARY"
-          rm -f plan.env plan.txt
+          rm -f plan.env
+
+      - run: npm ci
+        working-directory: railsbox
 
       # ------------------------------------------------------------------
       # Le rootfs est RÉASSEMBLÉ depuis les octets publiés, jamais reconstruit.

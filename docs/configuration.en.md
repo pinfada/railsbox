@@ -472,7 +472,7 @@ What you need to know to adapt it:
 | `seed` | (detected) | seed command, if you want to force one |
 | `publish` | `true` | publish to `gh-pages`, or build only |
 | `target-repo` | (the calling repository) | publish elsewhere — then requires the `publish-key` secret |
-| `assets-url` | `https://pinfada.github.io/railsbox-assets` | artifact repository root |
+| `assets-url` | automatic | artifact repository root |
 | `base-image` | `ghcr.io/pinfada/railsbox-base` | build image (must match `base`) |
 | `railsbox-ref` | `main` | railsbox version used to build |
 | `railsbox-repo` | `pinfada/railsbox` | which railsbox repository to use — **point it at your fork** to verify a shell or proxy change end to end |
@@ -556,46 +556,19 @@ snapshot, and the build failed on the last minute of twenty.
 
 ### Pinning a Ruby version: what `base:` allows, and what it does not
 
-`base:` names a **series plus a revision** (`3.3-r2`), never a patch. The patch
-actually running inside the VM is the one compiled into the base when it was
-published (`ARG RUBY_VERSION` in `tools/build-v86-image/base/Dockerfile`): base
-`3.3-r2` ships **Ruby 3.3.12**. No input lets you ask for 3.3.10 rather than
-3.3.12.
+Choose a published base by its exact tag. Quote the tag so YAML treats it as a string. The default remains `3.3-r2`.
 
-The `ruby:` key in `railsbox.yml` does not fill that gap, and it is worth
-knowing exactly what it does:
+| Workflow input | Ruby in the VM |
+| --- | --- |
+| `base: "3.3-r2"` | 3.3.12 |
+| `base: "3.3-r3"` | 3.3.12 + pgvector |
+| `base: "3.4"` | 3.4.3 |
+| `base: "4.0"` | 4.0.3 |
+| `base: "4.0.10"` | 4.0.10 |
 
-| Where | Which Ruby | Set by |
-| --- | --- | --- |
-| amd64 asset precompilation stage | the exact patch requested (`FROM ruby:<x.y.z>-slim`) | `ruby:` |
-| i386 runtime, in the visitor's VM | the patch compiled into the base | `base:` |
+The `ruby:` key in `railsbox.yml` selects the version for asset compilation on amd64. Only `base:` selects the Ruby interpreter in the guest. If your Gemfile requires exactly 4.0.10, select `"4.0.10"`. The diagnostic checks the full requirement before downloading the VM.
 
-So `ruby:` mostly selects the **series**, which must match the base's. In
-practice: a `~> 3.3.10` constraint in your `Gemfile` is satisfied by the base's
-3.3.12; a strict `ruby "3.3.10"` is not, and `bundle install` will tell you so
-from inside the build. **Relax the `Gemfile` constraint rather than trying to
-pin the patch** — that is the only lever that exists today.
-
-**Why there is no per-patch base, and why that will not change.** A base is not
-a tag, it is an **immutable 1.45 GB artifact** split into 363 compressed chunks,
-plus a kernel, an initrd and a memory snapshot, hosted permanently on a GitHub
-Pages site. Publishing one base per Ruby patch would mean republishing all of
-that on every patch release — four to six a year per series, for two maintained
-series — and **keeping the old ones forever**, since an already-published
-sandbox references its artifact by name. Storage would grow without bound, the
-visitors' artifact cache would stop being shared — it is precisely the single
-shared rootfs that keeps a visitor's download at ~32 MB — and the validation
-matrix (four build paths, three browser engines) would be multiplied by the
-number of live patches.
-
-The trade-off is therefore deliberate: **one base per series and revision,
-never per patch.** A demo is not a production environment, and a patch-level
-difference within a stable series changes nothing observable there. If a
-specific patch really is essential — a security fix you want to demonstrate, a
-runtime bug — the route is not a workflow input but a **base revision**:
-`base-build.sh --ruby <x.y.z>` produces a complete base, published under a new
-revision (`3.3-r3`), which `base:` can then name. See "[Republishing the base
-image](developpement.en.md#republishing-the-base-image)".
+Leave `assets-url` empty to select the matching artifact source automatically. Existing 3.3 images use Pages. Each new base uses its own revision of the railsbox-assets repository. An explicit URL takes precedence.
 
 ### PostgreSQL
 

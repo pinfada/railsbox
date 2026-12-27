@@ -89,7 +89,7 @@ pourquoi la coquille affiche désormais l'étape de démarrage en cours et le te
 12 à 15 s à 8×) se déroulait sous une rangée de badges déjà tous verts, sans rien
 qui distingue « ça arrive » de « c'est bloqué ».
 
-**Ce qui reste hors de portée** : un **vrai** téléphone, physique. Le bridage CDP
+**Limites du bridage** — Les essais sur HONOR 400 sont détaillés plus bas. Le bridage CDP
 ralentit le fil d'exécution ; il ne reproduit ni un cache processeur plus petit,
 ni la mémoire d'un onglet mobile — bien plus vite arbitrée par le système — ni la
 limitation thermique après quelques minutes d'émulation continue. Comptez le
@@ -114,3 +114,22 @@ requêtes `Range`, et rien d'autre. Les en-têtes d'isolation `COOP`/`COEP`, qu'
 hébergement statique ne pose pas, sont réinjectés par le Service Worker.
 
 ---
+
+## Mesurer un téléphone Android physique
+
+### Résultats sur HONOR 400
+
+Deux visites consécutives de la [démo publiée](https://pinfada.github.io/railsbox-demo/) le 27 décembre 2026 sur un HONOR 400 physique (DNY-NX9) sous Android 16 avec Chrome 159.0.8154.107. Le navigateur a conservé son cache. L’état initial du cache et les conditions réseau sont inconnus.
+
+| Visite | Délai avant affichage | Trois requêtes GET successives sur `app/posts` |
+| --- | ---: | --- |
+| 1 | 35,774 s | 6 567 / 970 / 1 074 ms |
+| 2 | 22,176 s | 1 469 / 1 097 / 1 534 ms |
+
+Le chronomètre part avant la navigation et inclut les rechargements de la coquille. L’outil vérifie toutes les 150 ms que le cadre de l’application a fini de charger et contient du texte visible. Les deux visites et les six requêtes ont abouti. Ces mesures sur un seul téléphone ne permettent pas d’isoler l’effet du cache.
+
+### Reproduire la mesure
+
+Ouvrez Chrome sur le téléphone déverrouillé, autorisez le débogage USB sur votre ordinateur et vérifiez que `adb devices` indique `device`. Fermez tout onglet déjà ouvert sur la démo. Après `npm ci`, lancez `npm run test:mobile` depuis le dépôt Railsbox. Si plusieurs appareils sont connectés, définissez `ANDROID_SERIAL`.
+
+Gardez Chrome au premier plan. Deux visites de la démo mesurent chacune le délai avant affichage puis trois lectures de `app/posts`. Le rapport `test-results/mobile-*.json` conserve le modèle et les versions d’Android et de Chrome. Le cache existant est préservé, la première visite peut donc déjà en bénéficier. Notez le réseau et l’état du cache avec chaque résultat. Aucun bridage du processeur n’est appliqué.

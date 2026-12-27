@@ -85,7 +85,7 @@ displays the current boot step and elapsed time, all the way to the first
 under a row of already-green badges, with nothing to tell "it is coming" from
 "it is stuck".
 
-**What stays out of reach**: a **real**, physical phone. CDP throttling slows the
+**Throttling limits** — See the HONOR 400 measurements below. CDP throttling slows the
 execution thread; it reproduces neither a smaller CPU cache, nor mobile tab
 memory — reclaimed far sooner by the OS — nor thermal throttling after a few
 minutes of continuous emulation. Treat mobile as measured and workable, not
@@ -108,3 +108,22 @@ requests, and nothing else. The `COOP`/`COEP` isolation headers that static
 hosting does not set are re-injected by the Service Worker.
 
 ---
+
+## Measuring a physical Android phone
+
+### HONOR 400 results
+
+Two consecutive visits on a physical HONOR 400 (DNY-NX9), Android 16, Chrome 159.0.8154.107, on 27 December 2026. Target: [published demo](https://pinfada.github.io/railsbox-demo/). The browser cache was preserved. Its initial state and network conditions were not measured.
+
+| Visit | Time to visible page | Three successive GET requests to `app/posts` |
+| --- | ---: | --- |
+| 1 | 35.774 s | 6,567 / 970 / 1,074 ms |
+| 2 | 22.176 s | 1,469 / 1,097 / 1,534 ms |
+
+Timing starts before navigation and includes shell reloads. The observer checks every 150 ms for a fully loaded frame with visible text. Both visits and all six requests succeeded. This sample covers one phone and cannot isolate the effect of caching.
+
+### Repeat the test
+
+Open Chrome on an unlocked phone, authorize USB debugging on your computer, and check that `adb devices` shows it as `device`. Close any open Railsbox demo tab. After `npm ci`, run `npm run test:mobile` from the Railsbox repository. Set `ANDROID_SERIAL` if multiple devices are connected.
+
+Keep Chrome visible. Two visits to the demo measure time to visible content and three reads of `app/posts` each. The report in `test-results/mobile-*.json` records the model, Android and Chrome versions. Existing caches are preserved, so the first visit may already be warm. Record the network and cache conditions alongside each result. No CPU throttling is applied.
