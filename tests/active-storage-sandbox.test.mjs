@@ -40,7 +40,8 @@ abort unless Rails.active_storage.service_configurations["railsbox_local"]["serv
     encoding: "utf8",
     env: { ...process.env, RAILSBOX_SANDBOX: "1", [KEEP_VARIABLE]: "0" },
   });
-  if (result.error?.code === "ENOENT") return t.skip("Ruby absent");
+  if (result.error && "code" in result.error && result.error.code === "ENOENT")
+    return t.skip("Ruby absent");
   assert.equal(result.status, 0, result.stderr);
 });
 
