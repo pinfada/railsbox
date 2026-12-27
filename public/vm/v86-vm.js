@@ -15,6 +15,7 @@ import { creerLimiteConcurrence } from "../shared/limite-concurrence.js";
 import { loadSnapshot } from "../shared/snapshot-parts.js";
 import { INSTANTANE, verifierInstantane } from "../shared/instantane-lien.js";
 import {
+  buildBootImages,
   buildDiskImages,
   isBootableConfig,
   isSplitConfig,
@@ -112,15 +113,9 @@ export async function bootVm({ onConsole = () => {}, config, fresh = false }) {
     vga_memory_size: VGA_MEMORY_BYTES,
     bios: { url: BIOS_URL },
     vga_bios: { url: VGA_BIOS_URL },
-    bzimage: { url: config.kernel },
-    initrd: { url: config.initrd },
-    cmdline: config.cmdline,
+    ...buildBootImages(config, snapshot.state),
     // hda (rootfs) toujours, hdb (disque applicatif) en mode base + app.
     ...buildDiskImages(config),
-    // ArrayBuffer direct plutôt qu'un Blob URL : v86 accepte { buffer } et
-    // cela évite de retenir 600+ Mo dans un Object URL que le navigateur ne
-    // libère jamais tout seul (doublement de la mémoire de l'onglet).
-    ...(snapshot.state ? { initial_state: { buffer: snapshot.state } } : {}),
     autostart: true,
     disable_speaker: true,
     disable_keyboard: true,

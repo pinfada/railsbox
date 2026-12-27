@@ -12,6 +12,8 @@ facture.
 
 **Essayer tout de suite → [pinfada.github.io/railsbox-demo](https://pinfada.github.io/railsbox-demo/)**
 
+**[Explorer les quatre démonstrations](docs/galerie.md)**
+
 Exemple réel : [Zealot 6.2.2 tournant dans railsbox](https://pinfada.github.io/zealot/) —
 démonstration non officielle, code source de l'application inchangé.
 
@@ -73,9 +75,13 @@ Le dépôt railsbox est public : n'importe quel dépôt peut référencer ce wor
 > ligne du journal de boot de chaque sandbox — c'est ce qu'on vous demandera si
 > vous signalez un problème.
 
+> **Un dépôt privé ne protège pas le code publié.** Chaque visiteur peut lire les sources Rails, les données et la mémoire contenues dans les fichiers téléchargés. Utilisez des données fictives et des clés jetables. Publiez uniquement du code que vous pouvez partager. [Modèle de menace](SECURITY.md)
+
 > **Votre dépôt est privé ?** Sur un compte gratuit, GitHub Pages ne sert pas
 > les dépôts privés. Le workflow vous avertit et propose la publication vers un
 > dépôt vitrine public — voir le **[guide dépôt privé](docs/depot-prive.md)**.
+
+**Aperçu facultatif au démarrage.** Placez `railsbox-preview.jpg` (JPEG de 200 Kio maximum) à la racine de l’application Rails avant publication. Retirez les informations sensibles et les métadonnées. La capture s’affiche pendant le démarrage et disparaît au chargement de la première page.
 
 ### 2. Activez GitHub Pages sur la branche `gh-pages`
 

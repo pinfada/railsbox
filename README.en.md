@@ -11,6 +11,8 @@ server, no container, no bill.
 
 **Try it now → [pinfada.github.io/railsbox-demo](https://pinfada.github.io/railsbox-demo/)**
 
+**[Explore four live demos](docs/galerie.en.md)**
+
 Real-world example: [Zealot 6.2.2 running in railsbox](https://pinfada.github.io/zealot/) —
 unofficial demonstration, application source unchanged.
 
@@ -72,10 +74,14 @@ The railsbox repository is public: any repository can reference this workflow.
 > line of every sandbox boot log — it is the first thing you will be asked for if
 > you report a problem.
 
+> **A private repository does not protect the published code.** Every visitor can read the Rails source, data and memory contained in the downloaded files. Use fictional data and disposable keys. Only publish code you can share. [Threat model](SECURITY.md)
+
 > **Is your repository private?** On a free account, GitHub Pages does not serve
 > private repositories. The workflow warns you and offers publication to a public
 > showcase repository — see the **[private repository
 > guide](docs/depot-prive.en.md)**.
+
+**Optional startup preview.** Add `railsbox-preview.jpg` (JPEG, up to 200 KiB) at the Rails application root before publishing. Remove sensitive content and metadata. The screenshot appears while the VM starts and disappears when the first page loads.
 
 ### 2. Enable GitHub Pages on the `gh-pages` branch
 

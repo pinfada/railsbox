@@ -22,9 +22,9 @@ test("le badge et le lien pointent sur la sandbox publiée", () => {
   assert.match(md, /\]\(https:\/\/pinfada\.github\.io\/fractal-demo\/\)/);
 });
 
-test("une vitrine séparée dit que le code source n'est pas là", () => {
+test("une vitrine séparée signale la visibilité du code embarqué", () => {
   const md = readmeVitrine(VITRINE);
-  assert.match(md, /n'est pas publié ici/);
+  assert.match(md, /Chaque visiteur peut lire le code Rails/);
   assert.match(md, /pinfada\/fractal/, "le dépôt source est nommé");
 });
 
@@ -39,8 +39,8 @@ test("sans dépôt source nommé, la phrase reste grammaticale", () => {
   // Le workflow ne connaît pas toujours le dépôt source ; le texte ne doit pas
   // finir par « il vit dans , qui reste privé ».
   const md = readmeVitrine({ ...VITRINE, depotSource: undefined });
-  assert.match(md, /n'est pas publié ici\*\*\./, "la phrase se ferme proprement");
-  assert.doesNotMatch(md, /il vit dans/, "aucun dépôt fantôme");
+  assert.match(md, /dans la démonstration\*\*\./, "la phrase se ferme proprement");
+  assert.doesNotMatch(md, /dépôt source/, "aucun dépôt fantôme");
 });
 
 test("le titre porte le nom de la sandbox", () => {

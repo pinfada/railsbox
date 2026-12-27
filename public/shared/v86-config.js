@@ -86,3 +86,18 @@ export function memoryBytes(config) {
 }
 
 export { DEFAULT_MEMORY_MB };
+
+/**
+ * Un instantané contient déjà le noyau en mémoire. Fournir aussi ses URL
+ * à v86 déclencherait les deux téléchargements avant la restauration.
+ * @param {{kernel:string, initrd:string, cmdline?:string}} config
+ * @param {ArrayBuffer|null} state
+ */
+export function buildBootImages(config, state) {
+  if (state) return { initial_state: { buffer: state } };
+  return {
+    bzimage: { url: config.kernel },
+    initrd: { url: config.initrd },
+    cmdline: config.cmdline,
+  };
+}

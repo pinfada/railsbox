@@ -654,6 +654,7 @@ async function start() {
       // de l'application effectivement rendu — pas son adresse affectée, pas
       // une sonde HTTP qui a répondu.
       jalons.premierRendu = Date.now();
+      document.getElementById("apercu")?.remove();
       indicateur.fin();
       publierBilan();
     },

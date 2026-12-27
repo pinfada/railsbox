@@ -128,3 +128,10 @@ test("le récapitulatif conserve ce qu'il faisait déjà de bien", () => {
   assert.match(recap, /Try with railsbox/, "le badge prêt à coller doit rester");
   assert.match(recap, /rootfs mutualisé/, "l'origine du rootfs mutualisé doit rester dite");
 });
+
+test("la vitrine reçoit aussi l’avertissement sur le code embarqué", () => {
+  const garde = etape("Destination de la publication");
+  assert.match(garde, /if: \$\{\{ inputs.publish \}\}/);
+  const avertissement = garde.indexOf("chaque visiteur peut lire le code Rails");
+  assert.ok(avertissement >= 0 && avertissement < garde.indexOf("$IN_TARGET_REPO"));
+});
