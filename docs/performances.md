@@ -114,3 +114,9 @@ requêtes `Range`, et rien d'autre. Les en-têtes d'isolation `COOP`/`COEP`, qu'
 hébergement statique ne pose pas, sont réinjectés par le Service Worker.
 
 ---
+
+## Mesurer un téléphone Android physique
+
+Ouvrez Chrome sur le téléphone déverrouillé, autorisez le débogage USB sur votre ordinateur et vérifiez que `adb devices` indique `device`. Fermez tout onglet déjà ouvert sur la démo. Après `npm ci`, lancez `npm run test:mobile` depuis le dépôt Railsbox. Si plusieurs appareils sont connectés, définissez `ANDROID_SERIAL`.
+
+Gardez Chrome au premier plan. Deux visites de la démo mesurent chacune le délai avant affichage puis trois lectures de `app/posts`. Le rapport `test-results/mobile-*.json` conserve le modèle et les versions d’Android et de Chrome. Le cache existant est préservé, la première visite peut donc déjà en bénéficier. Notez le réseau et l’état du cache avec chaque résultat. Aucun bridage du processeur n’est appliqué.

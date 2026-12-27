@@ -1,0 +1,52 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const bash =
+  process.platform === "win32"
+    ? join(process.env.ProgramFiles || "C:/Program Files", "Git/bin/bash.exe")
+    : "/bin/bash";
+
+test("le modèle commence en lecture seule et ne publie que sur demande", () => {
+  const exemple = readFileSync("docs/sandbox.yml", "utf8");
+  assert.match(exemple, /publier:[\s\S]*?default: false/);
+  assert.match(
+    exemple,
+    /if: \$\{\{ !inputs.publier \}\}\s+uses: .*diagnostic.yml@main\s+permissions:\s+contents: read/,
+  );
+  assert.match(exemple, /if: \$\{\{ inputs.publier \}\}\s+uses: .*construire-sandbox.yml@main/);
+  const diagnostic = readFileSync(".github/workflows/diagnostic.yml", "utf8");
+  assert.doesNotMatch(diagnostic, /contents: write|docker |npm ci/);
+  assert.match(diagnostic, /bash tools\/diagnostic.sh/);
+  const build = readFileSync(".github/workflows/construire-sandbox.yml", "utf8");
+  const controle = build.indexOf("bash tools/diagnostic.sh");
+  assert.ok(
+    controle > 0 &&
+      controle < build.indexOf("npm ci") &&
+      controle < build.indexOf("Réassemblage du rootfs"),
+  );
+});
+
+for (const [dossier, code] of /** @type {const} */ ([
+  ["tools/demo-app/demo", 0],
+  ["docs", 1],
+])) {
+  test("diagnostic de " + dossier + " avant construction", { skip: !existsSync(bash) }, (t) => {
+    const dir = mkdtempSync(join(tmpdir(), "railsbox-diag-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const file = join(dir, "resume.md");
+    const result = spawnSync(bash, ["tools/diagnostic.sh", dossier, "3.3-r2", "demo"], {
+      encoding: "utf8",
+      env: { ...process.env, GITHUB_STEP_SUMMARY: file },
+    });
+    assert.equal(result.status, code, result.stderr);
+    const summary = readFileSync(file, "utf8");
+    assert.match(summary, code === 0 ? /aucun blocage détecté/ : /Construction refusée/);
+    assert.doesNotMatch(summary, /^APP_NAME=/m);
+    if (code === 0) assert.match(result.stdout, /^APP_NAME='demo'/m);
+    else assert.equal(result.stdout, "");
+  });
+}

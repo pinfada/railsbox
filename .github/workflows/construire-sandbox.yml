@@ -201,8 +201,6 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: railsbox/package-lock.json
-      - run: npm ci
-        working-directory: railsbox
 
       - name: Paramètres de la construction
         id: parametres
@@ -256,19 +254,7 @@ jobs:
           # Sans lui, une égalité stricte (ruby "3.3.10") n'échouait qu'au
           # bundle install de app.Dockerfile — Bundler::RubyVersionMismatch,
           # plusieurs minutes après le début de la construction.
-          if ! node tools/build-v86-image/manifest-to-args.mjs \
-                 "$app" "$SB_NOM" --base "$SB_VERSION_BASE" > plan.env 2> plan.txt; then
-            cat plan.txt >&2
-            {
-              echo "### Construction refusée"
-              echo ""
-              echo '```'
-              cat plan.txt
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
-          cat plan.txt
+          bash tools/diagnostic.sh "$app" "$SB_VERSION_BASE" "$SB_NOM" > plan.env
           # Les valeurs sont déjà entre apostrophes (manifest-to-args.mjs) :
           # sourcer ce fragment n'évalue jamais un $(commande) d'un railsbox.yml.
           . ./plan.env
@@ -284,7 +270,10 @@ jobs:
             echo "| Outils d'assets sans binaire i386 | ${BINARY_ASSET_GEMS:-aucun} |"
             echo "| Scripts npm de build | ${ASSET_SCRIPTS:-aucun} |"
           } >> "$GITHUB_STEP_SUMMARY"
-          rm -f plan.env plan.txt
+          rm -f plan.env
+
+      - run: npm ci
+        working-directory: railsbox
 
       # ------------------------------------------------------------------
       # Le rootfs est RÉASSEMBLÉ depuis les octets publiés, jamais reconstruit.

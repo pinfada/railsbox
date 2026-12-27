@@ -108,3 +108,9 @@ requests, and nothing else. The `COOP`/`COEP` isolation headers that static
 hosting does not set are re-injected by the Service Worker.
 
 ---
+
+## Measuring a physical Android phone
+
+Open Chrome on an unlocked phone, authorize USB debugging on your computer, and check that `adb devices` shows it as `device`. Close any open Railsbox demo tab. After `npm ci`, run `npm run test:mobile` from the Railsbox repository. Set `ANDROID_SERIAL` if multiple devices are connected.
+
+Keep Chrome visible. Two visits to the demo measure time to visible content and three reads of `app/posts` each. The report in `test-results/mobile-*.json` records the model, Android and Chrome versions. Existing caches are preserved, so the first visit may already be warm. Record the network and cache conditions alongside each result. No CPU throttling is applied.

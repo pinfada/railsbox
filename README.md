@@ -44,7 +44,18 @@ démonstration non officielle, code source de l'application inchangé.
 
 ## Démarrer en 5 minutes
 
-### 1. Ajoutez le workflow
+### 1. Tester sans publier
+
+1. Dans votre dépôt Rails, ouvrez **Add file → Create new file**. Nommez le fichier `.github/workflows/sandbox.yml`.
+2. Copiez le [modèle complet](docs/sandbox.yml) et enregistrez-le sur la branche par défaut. Si un workflow existe déjà, conservez-le.
+3. Dans **Actions → Railsbox → Run workflow**, laissez **Publier** décoché. Le diagnostic lit le projet sans installer ses dépendances, construire de VM ni publier de fichiers.
+4. Ouvrez le résumé de l’exécution. Corrigez les blocages indiqués puis relancez le diagnostic. Un résultat sans blocage ne garantit pas que Rails démarrera.
+
+**Pour publier**, vérifiez que le code et les données peuvent être partagés et que la branche `gh-pages` peut être remplacée. Relancez le même workflow en cochant **Publier**. La construction refait le diagnostic avant de télécharger la base.
+
+<details>
+<summary>Variante pour publier automatiquement à chaque push</summary>
+
 
 Dans votre dépôt Rails, créez `.github/workflows/sandbox.yml` :
 
@@ -69,6 +80,8 @@ Le dépôt railsbox est public : n'importe quel dépôt peut référencer ce wor
 > semble simplement absent. Dans le doute, lancez une première construction à la
 > main (bouton _Run workflow_).
 
+</details>
+
 > **`@main` bouge.** Sur une démonstration montrée à des tiers, épinglez une
 > version : `…/construire-sandbox.yml@v2.3.0`
 > ([toutes les versions](https://github.com/pinfada/railsbox/releases)). La version employée est écrite en première
@@ -85,7 +98,7 @@ Le dépôt railsbox est public : n'importe quel dépôt peut référencer ce wor
 
 ### 2. Activez GitHub Pages sur la branche `gh-pages`
 
-Poussez d'abord : c'est la première construction qui **crée** `gh-pages`.
+Attendez la fin de la première publication pour que `gh-pages` existe.
 
 _Settings → Pages → Source : Deploy from a branch → `gh-pages` / `(root)`._
 Chaque construction republie votre démonstration sur

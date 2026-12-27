@@ -94,10 +94,12 @@ test("build-app-disk confie la référence complète au détecteur", () => {
   assert.match(script, /\$\{BASE_IMAGE:\+--base "\$BASE_IMAGE"\}/);
 });
 
-test("baseRubyVersion ne répond que pour une base publiée", () => {
+test("baseRubyVersion distingue les versions connues et les tags inconnus", () => {
   assert.equal(baseRubyVersion("3.3-r2"), "3.3.12");
+  assert.equal(baseRubyVersion("3.4"), "3.4.3");
   assert.equal(baseRubyVersion("4.0"), "4.0.3");
   assert.equal(baseRubyVersion("4.0.6"), "4.0.6");
+  assert.equal(baseRubyVersion("4.0.10"), "4.0.10");
   assert.equal(baseRubyVersion("4.0-r9"), null);
 });
 
