@@ -2,7 +2,7 @@
 <%= link_to "← Tous les billets", posts_path %>
 <%= render @post %>
 <div class="actions">
-  <%= link_to "Modifier", edit_post_path(@post), class: "primary" %>
+  <%= link_to edit_post_path(id: @post.id), class: "primary" do %>Modifier<% end %>
   <%= button_to "Supprimer", @post, method: :delete, class: "danger",
         form: { data: { turbo_confirm: "Supprimer ce billet ?" } } %>
 </div>
