@@ -31,6 +31,7 @@ jobs:
     permissions:
       contents: read
     with:
+      railsbox-ref: main
       base: ${{ inputs.base }}
   construction:
     if: ${{ inputs.construire && !inputs.publier }}
@@ -38,6 +39,7 @@ jobs:
     permissions:
       contents: read
     with:
+      railsbox-ref: main
       base: ${{ inputs.base }}
       publish: false
   publication:
@@ -46,6 +48,7 @@ jobs:
     permissions:
       contents: write
     with:
+      railsbox-ref: main
       base: ${{ inputs.base }}
       publish: true
       verification-separee: true
@@ -56,4 +59,5 @@ jobs:
       contents: read
       pages: write
     with:
+      railsbox-ref: main
       empreinte: ${{ needs.publication.outputs.empreinte }}
