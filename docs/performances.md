@@ -24,8 +24,10 @@ construction affiche l'étage retenu, la version de Ruby et la base détectée.
 | Ce que fait le visiteur | Mesuré |
 | --- | --- |
 | Application affichée | **~20–25 s** (instantané restauré) |
-| Téléchargé pour cela | ~32 Mo depuis le dépôt d'artefacts + l'instantané, en morceaux de 4 Mio gzippés (76 Mo pour la démonstration) |
+| Téléchargé pour cela | Avant optimisation : ~32 Mo depuis le dépôt d'artefacts + l'instantané, en morceaux de 4 Mio gzippés (76 Mo pour la démonstration) |
 | Navigation, formulaires, POST | normaux, servis par la VM |
+
+Lors de la restauration d’un instantané local ou publié, Railsbox évite désormais de télécharger le noyau Linux et l’initrd (31 033 864 octets au total sur la base 3.3-r2). Le démarrage à froid conserve les deux téléchargements. L’aperçu facultatif ajoute au maximum 200 Kio.
 
 Pendant l'attente, une barre nomme l'étape en cours et compte les secondes
 (« Étape 5/5 · Rendu de la première page par la VM · 31 s »). Elle existe

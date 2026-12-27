@@ -24,8 +24,10 @@ summary reports the stage it picked, the Ruby version and the detected database.
 | What the visitor does | Measured |
 | --- | --- |
 | Application on screen | **~20–25 s** (snapshot restored) |
-| Downloaded to get there | ~32 MB from the artifact repository + the snapshot, in gzipped 4 MiB chunks (76 MB for the demo) |
+| Downloaded to get there | Before optimization: ~32 MB from the artifact repository + the snapshot, in gzipped 4 MiB chunks (76 MB for the demo) |
 | Navigation, forms, POSTs | normal, served by the VM |
+
+When restoring a local or published snapshot, Railsbox now skips the Linux kernel and initrd downloads (31,033,864 bytes combined on base 3.3-r2). Cold boots still fetch both files. An optional preview adds at most 200 KiB.
 
 While the visitor waits, a status bar names the current step and counts the
 seconds ("Step 5/5 · First page rendered by the VM · 31 s"). It exists because

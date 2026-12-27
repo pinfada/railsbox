@@ -414,8 +414,8 @@ echo "  5. poser la clé publique en clé de déploiement ÉCRITURE sur la vitri
 echo "  6. poser la clé privée en secret PUBLISH_KEY sur $SOURCE"
 echo "  7. effacer la clé privée de votre disque"
 echo
-echo "Le code source de $SOURCE n'est PAS copié : seule la démonstration"
-echo "construite sera publiée, et elle contient l'application (voir SECURITY.md)."
+echo "Chaque visiteur pourra lire le code Rails, les données et la mémoire"
+echo "embarqués dans la démonstration de $SOURCE (voir SECURITY.md)."
 echo
 printf "Continuer ? [o/N] "
 read -r reponse
@@ -436,7 +436,7 @@ else
   # Ni README, ni licence, ni .gitignore : la première branche poussée devient
   # la branche par défaut, et ce sera gh-pages (piège n°1 de l'en-tête).
   gh repo create "$VITRINE" --public \
-    --description "Démonstration jouable — sandbox railsbox (le code source reste privé)"
+    --description "Démonstration jouable — sandbox railsbox"
   CREE="oui"
 fi
 

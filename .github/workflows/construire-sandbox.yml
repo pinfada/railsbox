@@ -130,7 +130,7 @@ jobs:
       # les commenter après coup.
       # ------------------------------------------------------------------
       - name: Destination de la publication
-        if: ${{ inputs.publish && inputs.target-repo == '' }}
+        if: ${{ inputs.publish }}
         env:
           # Renseigné par tout déclencheur dont la charge utile webhook porte
           # le dépôt — `push` et `workflow_dispatch`, les deux chemins que la
@@ -155,6 +155,8 @@ jobs:
           fi
           [ "$prive" = "true" ] || exit 0
 
+          echo "::warning title=Contenu de la sandbox::Même si le dépôt reste privé, chaque visiteur peut lire le code Rails, les données et la mémoire embarqués. Ne publiez que du contenu diffusable."
+          [ -z "$IN_TARGET_REPO" ] || exit 0
           echo "::warning title=Dépôt privé publiant sur lui-même::Sur un plan gratuit, GitHub Pages n'est pas disponible pour un dépôt privé : la branche gh-pages sera poussée, puis l'adresse répondra 404, sans message nulle part. Le chemin prévu est une vitrine publique (entrée target-repo + secret publish-key). Voir le récapitulatif de cette exécution."
           {
             echo "### Ce dépôt est privé, et publie sur lui-même"
@@ -166,7 +168,7 @@ jobs:
             echo ""
             echo "| Votre plan | Ce qui se passe |"
             echo "|---|---|"
-            echo "| Pro, Team, Enterprise | Pages fonctionne. Le site publié est public, le code reste privé. Rien à changer. |"
+            echo "| Pro, Team, Enterprise | Pages fonctionne. Vérifiez qui peut consulter le site et télécharger le code embarqué. |"
             echo "| Gratuit | L'adresse restera morte. Publiez sur une vitrine publique. |"
             echo ""
             echo "Une vitrine, c'est un second dépôt — public, vide — qui n'héberge que"
@@ -419,6 +421,7 @@ jobs:
             # Tout public/ SAUF disks/, qui contient les artefacts de travail
             # (l'ext2 de base réassemblé pèse 1,4 Go et n'a rien à faire ici).
             rsync -a --exclude 'disks/' public/ publication/
+            node tools/preview.mjs "$GITHUB_WORKSPACE/application/$IN_APP_PATH" publication
             touch publication/.nojekyll
             # La coquille du dépôt déclare `connect-src 'self'` : chez un
             # mainteneur tiers, la base est cross-origin et la CSP bloquerait

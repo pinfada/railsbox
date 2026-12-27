@@ -6,6 +6,8 @@ Pages does not serve a private repository on a free account, and says so nowhere
 
 ---
 
+> **A private repository does not protect the published code.** Every visitor can read the Rails source, data and memory contained in the downloaded files. Use fictional data and disposable keys. Only publish code you can share. [Threat model](../SECURITY.md)
+
 
 On a public repository the three steps above are enough and everything is free:
 Actions and Pages both are. On a private repository they are not enough — and
@@ -23,9 +25,9 @@ Two ways out, only one of them free:
 
 - **Pro, Team or Enterprise plan**: Pages does work from a private repository,
   and the public workflow above works as is. Note what it publishes: **the site
-  itself is public** — only the code stays private. Actions minutes are still
+  itself is public** — the source repository can remain private. Actions minutes are still
   billed.
-- **Any plan, free included**: the code stays private and the sandbox is
+- **Any plan, free included**: the source repository stays private and the sandbox is
   published to a dedicated **public showcase repository**. This is the
   recommended path, and the only free one.
 

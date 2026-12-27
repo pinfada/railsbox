@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  buildBootImages,
   buildDiskImages,
   isBootableConfig,
   isSplitConfig,
@@ -59,4 +60,15 @@ test("buildDiskImages laisse size indéfini quand la config ne le précise pas",
 test("memoryBytes applique le défaut de 1 Go", () => {
   assert.equal(memoryBytes({}), 1024 * 1024 * 1024);
   assert.equal(memoryBytes({ memoryMb: 2048 }), 2048 * 1024 * 1024);
+});
+
+test("restauration sans téléchargement du noyau, images complètes à froid", () => {
+  const config = { kernel: "linux", initrd: "ramdisk", cmdline: "quiet" };
+  const state = new ArrayBuffer(16);
+  assert.deepEqual(buildBootImages(config, state), { initial_state: { buffer: state } });
+  assert.deepEqual(buildBootImages(config, null), {
+    bzimage: { url: "linux" },
+    initrd: { url: "ramdisk" },
+    cmdline: "quiet",
+  });
 });

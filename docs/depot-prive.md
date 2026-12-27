@@ -6,6 +6,8 @@ Pages ne sert pas un dépôt privé sur un compte gratuit, et ne le dit nulle pa
 
 ---
 
+> **Un dépôt privé ne protège pas le code publié.** Chaque visiteur peut lire les sources Rails, les données et la mémoire contenues dans les fichiers téléchargés. Utilisez des données fictives et des clés jetables. Publiez uniquement du code que vous pouvez partager. [Modèle de menace](../SECURITY.md)
+
 
 Sur un dépôt public, les trois étapes ci-dessus suffisent et tout est gratuit :
 Actions et Pages le sont. Sur un dépôt privé, elles ne suffisent pas — et
@@ -23,9 +25,9 @@ Deux issues, dont une seule est gratuite :
 
 - **Plan Pro, Team ou Enterprise** : Pages fonctionne depuis un dépôt privé, et
   le workflow public ci-dessus marche tel quel. Notez ce qu'il publie : **le
-  site, lui, est public** — seul le code reste privé. Les minutes Actions
+  site, lui, est public** — le dépôt source peut rester privé. Les minutes Actions
   restent facturées.
-- **N'importe quel plan, y compris gratuit** : le code reste privé et la sandbox
+- **N'importe quel plan, y compris gratuit** : le dépôt source reste privé et la sandbox
   est publiée dans un **dépôt vitrine public dédié**. C'est le chemin
   recommandé, et le seul qui ne coûte rien.
 

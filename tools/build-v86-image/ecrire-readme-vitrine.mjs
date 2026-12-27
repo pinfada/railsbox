@@ -23,7 +23,7 @@ import { pathToFileURL } from "node:url";
  * Aucune promesse sur ce que la sandbox contient : ce texte est publié tel quel
  * pour des applications qu'on ne connaît pas. Il dit où aller, ce qu'on va y
  * trouver techniquement, et — c'est le point qui compte pour un dépôt privé —
- * que le code source n'est pas ici.
+ * que le code embarqué est lisible.
  * @param {{ nom: string, adresse: string, sourcePubliee: boolean, depotSource?: string }} options
  * @returns {string} contenu Markdown, terminé par un saut de ligne
  */
@@ -31,14 +31,11 @@ export function readmeVitrine({ nom, adresse, sourcePubliee, depotSource }) {
   const titre = `# ${nom} — démonstration jouable`;
   const badge = `[![Try with railsbox](${adresse}badge.svg)](${adresse})`;
 
-  // Deux publics, deux phrases. Sur une vitrine séparée, le visiteur doit
-  // comprendre POURQUOI le code n'est pas là — sans quoi le dépôt vide passe
-  // pour un abandon. Sur le dépôt de l'application elle-même, la question ne
-  // se pose pas : le code est à côté.
+  // Sur une vitrine séparée, distinguer le dépôt source du code livré dans la VM.
   const provenance = sourcePubliee
     ? `Cette branche ne contient que la démonstration publiée. Le code de l'application vit sur la branche par défaut de ce dépôt.`
-    : `Cette branche ne contient que la démonstration publiée : la coquille, les artefacts de la machine virtuelle et les assets. **Le code source de l'application n'est pas publié ici**${
-        depotSource ? ` — il vit dans \`${depotSource}\`, qui reste privé` : ""
+    : `**Chaque visiteur peut lire le code Rails et les données embarqués dans la démonstration**${
+        depotSource ? ` — dépôt source \`${depotSource}\`` : ""
       }.`;
 
   return `${titre}
