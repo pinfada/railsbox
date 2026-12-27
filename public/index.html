@@ -245,7 +245,7 @@
          invalide la règle entière qui le contient, y compris les sélecteurs
          voisins d'une même liste. Fusionnées, le repli par classe tomberait
          avec elle. Le JS peut donc basculer `aria-expanded` sur #btn-journal,
-         poser `journal-replie` sur <body class="journal-replie">, ou les deux. */
+         poser `journal-replie` sur <body>, ou les deux. */
       body:has(#btn-journal[aria-expanded="false"]) main {
         grid-template-columns: 1fr;
       }
@@ -676,7 +676,7 @@
       }
     </style>
   </head>
-  <body>
+  <body class="journal-replie">
     <header>
       <div class="titre-bloc">
         <!-- main.js y écrit le nom réel de l'application détectée. -->

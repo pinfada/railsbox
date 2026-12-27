@@ -21,6 +21,18 @@ async function blockExternalTraffic(page) {
   });
 }
 
+test("les détails restent masqués avant le démarrage du JavaScript", async ({ browser }) => {
+  const page = await browser.newPage({ javaScriptEnabled: false });
+  try {
+    await page.goto("/");
+    await expect(page.locator("#chargement")).toBeVisible();
+    await expect(page.locator("#badges-techniques")).toBeHidden();
+    await expect(page.locator("#volet-journal")).toBeHidden();
+  } finally {
+    await page.close();
+  }
+});
+
 test.describe("Page hôte", () => {
   test.beforeEach(async ({ page }) => {
     await blockExternalTraffic(page);
