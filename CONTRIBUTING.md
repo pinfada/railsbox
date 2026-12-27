@@ -1,40 +1,38 @@
 # Contribuer à railsbox
 
-Merci de votre intérêt ! Ce document décrit ce qu'il faut savoir pour changer
-quelque chose ici sans se cogner : comment monter un environnement, quels tests
-jouer selon ce qu'on touche, où vivent les décisions, et par quelles portes
-passer.
+[English quick start](CONTRIBUTING.en.md)
 
-Deux compagnons :
+## Choisir une première contribution
 
-- [`docs/architecture.md`](docs/architecture.md) — la carte du code : les six
-  fichiers qui portent l'essentiel, et le trajet complet d'une requête HTTP du
-  clic du visiteur jusqu'à Puma et retour. **Lisez-le avant votre première
-  modification.**
-- [`docs/chantiers.md`](docs/chantiers.md) — huit chantiers ouverts, avec leur
-  contexte, les fichiers concernés et un critère de réussite vérifiable.
+- **Question d’installation** → [Questions et réponses](https://github.com/pinfada/railsbox/discussions/categories/q-a).
+- **Bug reproductible** → [chercher un signalement existant](https://github.com/pinfada/railsbox/issues?q=is%3Aissue), puis ouvrir une issue avec les étapes, le résultat attendu et le résultat observé. Retirez les secrets, cookies et données personnelles.
+- **Vulnérabilité** → [signalement privé](https://github.com/pinfada/railsbox/security/advisories/new).
+- **Correction ciblée, test ou documentation** → une petite PR directe est bienvenue. Une seule intention par PR, avec la preuve du résultat.
+- **Nouveau support de base de données, changement du moteur, du proxy ou de la publication** → [discuter de l’idée](https://github.com/pinfada/railsbox/discussions/categories/ideas) et attendre un accord sur le périmètre avant de développer. Précisez le cas d’usage, le test de réussite et la maintenance future.
 
-Le projet est écrit **en français** : commentaires, documentation, décisions,
-messages d'erreur, messages de commit. C'est un choix assumé et non un oubli —
-l'essentiel du raisonnement de ce dépôt vit dans ses commentaires, et une
-traduction diverge au premier correctif. Les gabarits d'issue acceptent
-l'anglais, et rendre l'entrée praticable sans lire le français est
-[un chantier ouvert](docs/chantiers.md#7-rendre-le-projet-lisible-sans-lire-le-français).
+Pour aider sans installer la VM, essayez le [démarrage rapide](README.md#démarrer-en-5-minutes) sur un projet partageable. Signalez le premier point bloquant, ou proposez un test minimal pour un diagnostic imprécis. Une mesure de démarrage est utile si elle précise l’appareil, le navigateur, le réseau et distingue premier essai et retour.
+
+Les [pistes techniques](docs/chantiers.md) donnent du contexte. Vérifiez leur actualité avant de commencer. Les décisions de fusion et de publication restent au mainteneur. Les régressions reproductibles et les correctifs de sécurité passent en premier. La maintenance est bénévole, sans délai de réponse garanti. Les échanges peuvent se faire en français ou en anglais.
+
+Consultez la [carte du code](docs/architecture.md) pour situer une modification technique.
 
 ## Monter un environnement
 
 Il y a trois niveaux d'installation, de plus en plus coûteux. **Commencez par le
 premier** : la majorité du code du dépôt s'y modifie et s'y teste entièrement.
 
-### Niveau A — Node seul (quelques secondes)
+### Niveau A — sans machine virtuelle
+
+Utilisez Git, Node.js 22.13 ou plus récent et npm.
 
 ```bash
-npm install
-npm run check    # lint + format + typecheck + 370 tests unitaires
+npm ci
+npm test         # tests unitaires
+npm run check    # ajoute lint, ShellCheck, format et contrôle des types
 npm start        # serveur de dev sur http://localhost:8080
 ```
 
-Aucun artefact, aucun Docker, aucun réseau. Ce niveau suffit pour tout ce qui
+Après installation des dépendances, les tests unitaires fonctionnent sans Docker ni artefact VM. Ce niveau suffit pour tout ce qui
 est logique pure — et c'est là que vit l'essentiel : codecs série et HTTP,
 logique du proxy, bocal à cookies, cache d'artefacts, auto-détection,
 classifieur d'échecs, configuration v86, veille d'onglet.
@@ -121,16 +119,7 @@ Quatre niveaux, quatre coûts, quatre choses prouvées. Ils ne se remplacent pas
 | **N3 — intégration VM**     | `npm run test:integration`| Le protocole série complet contre une **vraie VM v86** sous Node : corps de 1 Mo, `ENV`/`RST`, montage base + application. | ~1 min (artefacts requis) |
 | **N4 — recette en ligne**   | `npm run test:live`       | La sandbox **publiée**, à son URL réelle : chemins relatifs, absence de 404, aucune origine externe, aucun préflight, et une **écriture** réelle (billet créé, jeton CSRF compris). | ~2 min, réseau |
 
-`npm run check` (= N1 + lint + format + typecheck sur quatre cibles) est **la
-
-`npm run check` inclut `npm run lint:shell` : shellcheck relit les scripts de
-construction. Il utilise le binaire du système s'il est là, sinon Docker ; faute
-des deux, il refuse au lieu de laisser croire que le contrôle a eu lieu. Ce
-contrôle existe parce qu'un « 
- » littéral introduit par une fusion a fait
-perdre à docker son argument de contexte, sans qu'aucun des tests le voie.
-porte** : c'est exactement ce que joue la CI, et il doit être vert avant tout
-commit.
+La CI exécute `npm run check`. Son contrôle des scripts shell exige ShellCheck ou Docker. Si aucun des deux n’est disponible, lancez `npm test` et indiquez cette limite dans votre PR.
 
 Ce qu'il faut jouer, en pratique :
 
@@ -327,20 +316,17 @@ Format conventionnel : `<type>: <description>` avec
 ## Ouvrir une issue, ouvrir une PR
 
 - **Une sandbox publiée est cassée** → le gabarit dédié. Il demande ce qui
-  permet de diagnostiquer : URL, version de base épinglée, moteur, journal de
-  boot, sortie de la recette en ligne. Nous n'avons aucun journal serveur à
+  permet de diagnostiquer la panne. Indiquez l’adresse partageable, le navigateur,
+  les étapes et, si possible, la version de base et un extrait du journal. Nous n'avons aucun journal serveur à
   consulter — tout est dans votre onglet.
 - **Votre stack n'est pas prise en charge** → le gabarit dédié. Il demande le
   rapport de `node tools/detect/cli.mjs`, les extraits utiles du `Gemfile.lock`,
   l'adaptateur et la chaîne d'assets.
-- **Tout le reste** — idée, question, défaut du dépôt — passe par une issue
-  vierge : un formulaire n'y apporterait rien.
+- **Autre bug** → le formulaire de reproduction minimale. Les idées et les questions vont dans Discussions.
 - **Une faille** → signalement privé (onglet Security), jamais une issue
   publique.
 
-Le [gabarit de PR](.github/PULL_REQUEST_TEMPLATE.md) demande la porte de
-qualité et le niveau de test joué. Laissez décoché ce que vous n'avez pas pu
-lancer : une case honnêtement vide vaut mieux qu'une case cochée par principe.
+Le [gabarit de PR](.github/PULL_REQUEST_TEMPLATE.md) demande les vérifications effectuées et celles qui restent à faire.
 
 ## Structure du dépôt
 

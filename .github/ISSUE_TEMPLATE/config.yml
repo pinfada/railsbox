@@ -1,18 +1,14 @@
-# Les issues vierges restent ouvertes : les deux gabarits ci-contre couvrent les
-# deux signalements qui ont besoin de pièces jointes précises pour être
-# diagnosticables. Une idée, une question ou un défaut du dépôt lui-même n'a
-# rien à gagner à passer par un formulaire — un troisième gabarit ne ferait que
-# recopier le champ « décrivez le problème ».
-blank_issues_enabled: true
-
+blank_issues_enabled: false
 contact_links:
-  - name: Vulnérabilité de sécurité (signalement privé)
+  - name: Aide et installation / Setup questions
+    url: https://github.com/pinfada/railsbox/discussions/categories/q-a
+    about: Posez vos questions à la communauté.
+  - name: Proposition de fonctionnalité / Feature proposal
+    url: https://github.com/pinfada/railsbox/discussions/categories/ideas
+    about: Discutez du besoin et du périmètre avant un développement important.
+  - name: Vulnérabilité / Private security report
     url: https://github.com/pinfada/railsbox/security/advisories/new
-    about: >-
-      N'ouvrez JAMAIS d'issue publique pour une faille. Le modèle de menace et
-      les frontières défendues sont décrits dans SECURITY.md.
-  - name: Par où commencer à contribuer
-    url: https://github.com/pinfada/railsbox/blob/main/docs/chantiers.md
-    about: >-
-      Chantiers ouverts, avec leur contexte, les fichiers concernés et le
-      critère de réussite. Lisez aussi docs/architecture.md et CONTRIBUTING.md.
+    about: Signalez une faille en privé, sans publier de détails dans une issue.
+  - name: Première contribution / First contribution
+    url: https://github.com/pinfada/railsbox/blob/main/CONTRIBUTING.md
+    about: Choisissez une tâche et les vérifications utiles.

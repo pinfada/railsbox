@@ -10,6 +10,9 @@ body:
         *English is welcome — answer in English if you prefer.*
 
 
+        **Public.** Retirez les secrets, cookies, données personnelles et coordonnées privées des journaux, URL et captures.
+
+
         railsbox ne modifie pas votre application : il la **classe**, puis
         construit à partir de ce classement. Un refus ou une construction ratée
         se diagnostique donc à partir de trois pièces, et de trois seulement :
