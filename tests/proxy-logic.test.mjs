@@ -346,6 +346,7 @@ test("errorPage échappe le message et coerce le statut", () => {
   const page = errorPage(502, `<img src=x onerror=alert(1)>`);
   assert.ok(!page.includes("<img"), "le HTML injecté doit être neutralisé");
   assert.ok(page.includes("&lt;img"), "le message reste lisible, échappé");
+  assert.ok(page.includes('data-railsbox-erreur="502"'));
   assert.ok(page.includes(">502<"), "le statut apparaît en clair");
 });
 

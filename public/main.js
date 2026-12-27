@@ -22,6 +22,7 @@ import {
 import { creerIndicateurDemarrage } from "./shared/progression-demarrage.js";
 import { lireRequetesSql, mesuresDemarrage } from "./shared/bilan-demarrage.js";
 import { nomSandbox } from "./shared/nom-sandbox.js";
+import { ouvrirApplication } from "./shared/ouverture.js";
 import { VERSION_RAILSBOX } from "./shared/version.js";
 import { createVeilleController } from "./shared/veille.js";
 import { PLAFOND_RETENTION_MS } from "./shared/session-privee.js";
@@ -663,20 +664,45 @@ async function start() {
   // L'indicateur reste donc jusqu'au chargement effectif du cadre, et non
   // jusqu'à la simple affectation de son adresse.
   etape("premierePage");
-  frameElement.addEventListener(
-    "load",
-    () => {
-      // Le démarrage n'est terminé QU'ICI. `load` du cadre, c'est le document
-      // de l'application effectivement rendu — pas son adresse affectée, pas
-      // une sonde HTTP qui a répondu.
+  let diagnosticOuverture = false;
+  ouvrirApplication(frameElement, APP_URL, {
+    attente(essai) {
+      diagnosticOuverture = true;
+      logLine("Erreur 502 du pont HTTP à l’ouverture. Nouvelle tentative " + essai + "/2.");
+      showDiagnostic(
+        "Ouverture de la démo",
+        "L’application tarde à répondre. Nouvelle tentative " + essai + " sur 2…",
+        { ton: "info" },
+      );
+    },
+    echec(reprendre) {
+      document.getElementById("apercu")?.remove();
+      indicateur.fin();
+      setBadge("http", false);
+      showDiagnostic(
+        "La démo ne répond pas",
+        "Erreur 502 à l’ouverture. Vous pouvez réessayer sans redémarrer la démo.",
+        {
+          action: {
+            libelle: "Réessayer",
+            onClick(bouton) {
+              bouton.disabled = true;
+              bouton.textContent = "Ouverture en cours…";
+              reprendre();
+            },
+          },
+        },
+      );
+    },
+    succes() {
+      if (diagnosticOuverture) hideDiagnostic();
+      setBadge("http", true);
       jalons.premierRendu = Date.now();
       document.getElementById("apercu")?.remove();
       indicateur.fin();
       publierBilan();
     },
-    { once: true },
-  );
-  frameElement.src = APP_URL;
+  });
   logLine(`Application disponible → iframe sur ${APP_URL}`);
 
   // Une fois l'application servie — jamais pendant le boot, qu'un visiteur

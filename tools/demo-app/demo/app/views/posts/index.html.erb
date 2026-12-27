@@ -1,16 +1,14 @@
-<p style="color: green"><%= notice %></p>
-
-<% content_for :title, "Posts" %>
-
-<h1>Posts</h1>
-
+<% content_for :title, "Billets" %>
+<header>
+  <h1>Billets</h1>
+  <%= link_to "Créer un billet", new_post_path, class: "primary" %>
+</header>
+<p class="hint">Vos essais restent dans cet onglet et seront perdus à sa fermeture.</p>
 <div id="posts">
   <% @posts.each do |post| %>
-    <%= render post %>
-    <p>
-      <%= link_to "Show this post", post %>
-    </p>
+    <article id="<%= dom_id post %>">
+      <h2><%= link_to post.title, post %></h2>
+      <p><%= truncate(post.body, length: 170) %></p>
+    </article>
   <% end %>
 </div>
-
-<%= link_to "New post", new_post_path %>

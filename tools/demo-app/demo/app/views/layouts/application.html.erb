@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="fr">
   <head>
     <title><%= content_for(:title) || "Demo" %></title>
     <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -24,6 +24,11 @@
   </head>
 
   <body>
-    <%= yield %>
+    <main>
+      <% if notice.present? %>
+        <p role="status" class="success"><%= notice %></p>
+      <% end %>
+      <%= yield %>
+    </main>
   </body>
 </html>

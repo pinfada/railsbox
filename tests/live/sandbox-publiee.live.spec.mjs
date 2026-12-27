@@ -176,7 +176,7 @@ test.describe("Sandbox publiée", () => {
       "la réponse doit être un vrai document, pas une page d'erreur du proxy",
     ).toBeGreaterThan(TAILLE_MINIMALE_DOCUMENT);
     expect(reponse.corps, "le document doit être celui du scaffold Posts").toContain(
-      "<h1>Posts</h1>",
+      "<h1>Billets</h1>",
     );
     expect(
       reponse.corps,
@@ -207,12 +207,12 @@ test.describe("Sandbox publiée", () => {
         null;
 
       // 2. Le POST, avec le jeton de CETTE page — exactement ce que soumet le
-      //    navigateur quand on clique « Create Post ».
+      //    navigateur quand on clique « Enregistrer ».
       const corps = new navigateur.URLSearchParams({
         authenticity_token: jeton ?? "",
         "post[title]": titreBillet,
         "post[body]": "Créé par la recette en ligne de railsbox.",
-        commit: "Create Post",
+        commit: "Enregistrer",
       });
       const creation = await navigateur.fetch("app/posts", {
         method: "POST",
@@ -261,6 +261,30 @@ test.describe("Sandbox publiée", () => {
     expect(resultat.statutCreation, "la page du billet doit être servie").toBe(200);
     expect(resultat.corpsCreation, "le billet créé doit être affiché").toContain(titre);
     expect(resultat.listeContientBillet, "le billet doit apparaître dans l'index").toBe(true);
+  });
+
+  test("crée un seul billet depuis le formulaire mobile malgré un double appui", async () => {
+    test.setTimeout(REQUETE_VM_TIMEOUT_MS * 5);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const demo = page.frameLocator("#app-frame");
+    const creer = demo.getByRole("link", { name: "Créer un billet" });
+    await expect(creer).toBeInViewport({ timeout: REQUETE_VM_TIMEOUT_MS });
+    await creer.click();
+    const titre = "Essai mobile " + Date.now();
+    await demo.getByLabel("Titre").fill(titre, { timeout: REQUETE_VM_TIMEOUT_MS });
+    await demo.getByLabel("Texte").fill("Premier billet");
+    await demo.getByRole("button", { name: "Enregistrer" }).evaluate((bouton) => {
+      const cible = /** @type {any} */ (bouton);
+      cible.click();
+      cible.click();
+    });
+    await expect(demo.getByText("Billet créé.", { exact: true })).toBeVisible({
+      timeout: REQUETE_VM_TIMEOUT_MS * 2,
+    });
+    await demo.getByText("Tous les billets").click();
+    await expect(demo.getByRole("link", { name: titre })).toHaveCount(1, {
+      timeout: REQUETE_VM_TIMEOUT_MS,
+    });
   });
 
   test("n'ajoute aucun en-tête non safelisté sur les requêtes d'artefacts", async () => {
