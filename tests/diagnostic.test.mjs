@@ -85,7 +85,7 @@ test(
     const script = yaml
       .split("run: |\n")[1]
       .split("\n      - name:")[0]
-      .replace(/^          /gm, "");
+      .replace(/^ {10}/gm, "");
     const dir = mkdtempSync(join(tmpdir(), "railsbox-pages-"));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
     for (const [retour, attendu] of [
