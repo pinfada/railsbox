@@ -9,7 +9,7 @@ on:
       base:
         description: "Base Ruby"
         type: choice
-        options: ["3.3-r2", "3.3-r3"]
+        options: ["3.3-r2", "3.3-r3", "3.4", "4.0", "4.0.10"]
         default: "3.3-r2"
 
 jobs:

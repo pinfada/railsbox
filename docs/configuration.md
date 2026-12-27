@@ -532,7 +532,7 @@ Ce qu'il faut savoir pour l'adapter :
 | `seed` | (détectée) | commande de seed, si vous voulez la forcer |
 | `publish` | `true` | publier sur `gh-pages`, ou construire seulement |
 | `target-repo` | (le dépôt appelant) | publier ailleurs — exige alors le secret `publish-key` |
-| `assets-url` | `https://pinfada.github.io/railsbox-assets` | racine du dépôt d'artefacts |
+| `assets-url` | automatique | racine du dépôt d'artefacts |
 | `base-image` | `ghcr.io/pinfada/railsbox-base` | image de construction (doit correspondre à `base`) |
 | `railsbox-ref` | `main` | version de railsbox utilisée pour construire |
 | `railsbox-repo` | `pinfada/railsbox` | dépôt railsbox à utiliser — **mettez-y votre fork** pour vérifier de bout en bout un changement de la coquille ou du proxy |
@@ -617,48 +617,19 @@ d'instantané et la construction échouait à la dernière minute des vingt.
 
 ### Épingler une version de Ruby : ce que `base:` permet, et ce qu'il ne permet pas
 
-`base:` désigne une **série plus une révision** (`3.3-r2`), jamais un patch.
-Le patch réellement exécuté dans la VM est celui compilé dans la base au moment
-où elle a été publiée (`ARG RUBY_VERSION` dans
-`tools/build-v86-image/base/Dockerfile`) : la base `3.3-r2` embarque **Ruby
-3.3.12**. Aucune entrée ne permet de demander 3.3.10 plutôt que 3.3.12.
+Choisissez une base publiée par son identifiant exact. Gardez les guillemets pour que YAML lise une chaîne de caractères. La valeur par défaut reste `3.3-r2`.
 
-La clé `ruby:` de `railsbox.yml` ne comble pas ce manque, et il vaut mieux
-savoir précisément ce qu'elle fait :
+| Entrée du workflow | Ruby dans la VM |
+| --- | --- |
+| `base: "3.3-r2"` | 3.3.12 |
+| `base: "3.3-r3"` | 3.3.12 + pgvector |
+| `base: "3.4"` | 3.4.3 |
+| `base: "4.0"` | 4.0.3 |
+| `base: "4.0.10"` | 4.0.10 |
 
-| Où | Quel Ruby | Réglé par |
-| --- | --- | --- |
-| Étage amd64 de précompilation des assets | le patch exact demandé (`FROM ruby:<x.y.z>-slim`) | `ruby:` |
-| Runtime i386, dans la VM du visiteur | le patch compilé dans la base | `base:` |
+La clé `ruby:` de `railsbox.yml` choisit la version pour la précompilation des assets sur amd64. Seule `base:` fixe le Ruby de la VM. Si le Gemfile exige exactement 4.0.10, sélectionnez `"4.0.10"`. Le diagnostic vérifie la contrainte complète avant de télécharger la VM.
 
-`ruby:` sert donc surtout à choisir la **série**, qui doit correspondre à celle
-de la base. Concrètement : une contrainte `~> 3.3.10` dans votre `Gemfile` est
-satisfaite par le 3.3.12 de la base ; un `ruby "3.3.10"` strict ne l'est pas, et
-c'est `bundle install` qui vous le dira, à l'intérieur de la construction.
-**Assouplissez la contrainte du `Gemfile` plutôt que de chercher à figer le
-patch** — c'est le seul levier qui existe aujourd'hui.
-
-**Pourquoi il n'y a pas de base par patch, et pourquoi ça ne changera pas.** Une
-base n'est pas une étiquette, c'est un **artefact immuable de 1,45 Go**, découpé
-en 363 morceaux compressés, plus un noyau, un initrd et un instantané mémoire,
-hébergés en permanence sur un GitHub Pages. Publier une base par patch de Ruby
-signifierait republier tout cela à chaque sortie de patch — quatre à six par an
-et par série, pour deux séries maintenues — et **garder les anciennes pour
-toujours**, puisqu'une sandbox déjà publiée pointe sur son artefact par nom.
-Le stockage croîtrait sans borne, le cache d'artefacts des visiteurs cesserait
-d'être mutualisé — c'est justement le partage d'un rootfs unique qui fait qu'un
-visiteur ne télécharge que ~32 Mo — et la matrice de validation (quatre chemins
-de construction, trois moteurs de navigateur) serait multipliée par le nombre de
-patchs vivants.
-
-Le compromis retenu est donc assumé : **une base par série et par révision,
-jamais par patch.** Une démonstration n'est pas un environnement de production,
-et un écart de patch dans une série stable n'y change rien d'observable. Si un
-patch précis vous est indispensable — un correctif de sécurité que vous voulez
-montrer, un bogue du runtime — la voie n'est pas une entrée de workflow, c'est
-une **révision de base** : `base-build.sh --ruby <x.y.z>` produit une base
-complète, publiée sous une nouvelle révision (`3.3-r3`), que `base:` sait
-ensuite désigner. Voir « [Republier la base](developpement.md#republier-la-base) ».
+Laissez `assets-url` vide pour sélectionner automatiquement la source correspondante. Les images 3.3 restent sur Pages. Chaque nouvelle base utilise sa propre révision du dépôt railsbox-assets. Une URL explicite reste prioritaire.
 
 ### PostgreSQL
 

@@ -16,6 +16,9 @@
 // Publier une nouvelle base sans l'ajouter ici ne casse rien : une base
 // inconnue neutralise simplement la vérification (voir baseRubyVersion).
 
+/** Bases proposées dans le modèle de démarrage, par ordre de préférence. */
+export const STARTER_BASES = Object.freeze(["3.3-r2", "3.3-r3", "3.4", "4.0.10", "4.0"]);
+
 /** Correspondances de versions. Cette table ne garantit pas la disponibilité publique. */
 export const BASE_RUBY_VERSIONS = Object.freeze({
   3.3: "3.3.12",

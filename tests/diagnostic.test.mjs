@@ -50,3 +50,20 @@ for (const [dossier, code] of /** @type {const} */ ([
     else assert.equal(result.stdout, "");
   });
 }
+
+test("les choix du modèle et du diagnostic concordent avec les sources d’artefacts", async () => {
+  const { STARTER_BASES, baseRubyVersion } = await import("../tools/detect/bases.mjs");
+  const { assetsRoot } = await import("../tools/detect/assets-url.mjs");
+  const yaml = readFileSync("docs/sandbox.yml", "utf8");
+  const choices = JSON.parse(yaml.match(/options: (\[.*\])/)?.[1] ?? "[]");
+  assert.deepEqual(choices.sort(), [...STARTER_BASES].sort());
+  for (const tag of choices) {
+    assert.ok(baseRubyVersion(tag));
+    const url = new URL(assetsRoot(tag));
+    assert.equal(
+      url.host,
+      tag.startsWith("3.3-") ? "pinfada.github.io" : "raw.githubusercontent.com",
+    );
+  }
+  assert.equal(new Set(["3.4", "4.0", "4.0.10"].map(assetsRoot)).size, 3);
+});

@@ -328,3 +328,24 @@ test("3.3-r3 est CONNUE, sans devenir le défaut", () => {
   // silence. Les autres épinglent r3 explicitement, au dispatch.
   assert.equal(DEFAULT_BASE, "3.3-r2", "le défaut ne suit PAS la dernière base publiée");
 });
+
+test("le diagnostic indique le tag du bon patch Ruby et vérifie le nouveau choix", async () => {
+  for (const [version, tag] of [
+    ["3.4.3", "3.4"],
+    ["4.0.3", "4.0"],
+    ["4.0.10", "4.0.10"],
+  ]) {
+    const dir = await createApp({
+      Gemfile: 'ruby "' + version + '"\ngem "rails"\n',
+      "Gemfile.lock": LOCK,
+    });
+    const refus = await detectApp(dir, { base: "3.3-r2" });
+    assert.ok(
+      findByCode(refus.findings, "ruby-version-incompatible").message.includes(
+        "base « " + tag + " »",
+      ),
+    );
+    const choix = await detectApp(dir, { base: tag });
+    assert.equal(findByCode(choix.findings, "ruby-version-incompatible"), undefined);
+  }
+});

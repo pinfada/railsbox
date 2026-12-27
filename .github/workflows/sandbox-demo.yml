@@ -8,6 +8,11 @@ name: Sandbox de démonstration
 on:
   workflow_dispatch:
     inputs:
+      base:
+        description: "Base Ruby à tester"
+        type: choice
+        options: ["3.3-r2", "3.3-r3", "3.4", "4.0", "4.0.10"]
+        default: "3.3-r2"
       publish:
         description: "Publier la sandbox"
         type: boolean
@@ -31,6 +36,7 @@ jobs:
     with:
       app-path: tools/demo-app/demo
       name: demo
+      base: ${{ inputs.base }}
       railsbox-ref: ${{ inputs.railsbox-ref }}
       publish: ${{ inputs.publish }}
       target-repo: ${{ inputs.target-repo }}
