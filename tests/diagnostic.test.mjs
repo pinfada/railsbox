@@ -15,9 +15,18 @@ test("le modèle commence en lecture seule et ne publie que sur demande", () => 
   assert.match(exemple, /publier:[\s\S]*?default: false/);
   assert.match(
     exemple,
-    /if: \$\{\{ !inputs.publier \}\}\s+uses: .*diagnostic.yml@main\s+permissions:\s+contents: read/,
+    /if: \$\{\{ !inputs.publier && !inputs.construire \}\}\s+uses: .*diagnostic.yml@main\s+permissions:\s+contents: read/,
   );
-  assert.match(exemple, /if: \$\{\{ inputs.publier \}\}\s+uses: .*construire-sandbox.yml@main/);
+  assert.match(
+    exemple,
+    /if: \$\{\{ inputs.publier && !inputs.construire \}\}\s+uses: .*construire-sandbox.yml@main/,
+  );
+  assert.match(
+    exemple,
+    /inputs.construire && !inputs.publier[\s\S]*?contents: read[\s\S]*?publish: false/,
+  );
+  assert.match(exemple, /needs: publication[\s\S]*?confirmer-pages.yml@main/);
+  assert.match(exemple, /inputs.construire && inputs.publier[\s\S]*?exit 1/);
   const diagnostic = readFileSync(".github/workflows/diagnostic.yml", "utf8");
   assert.doesNotMatch(diagnostic, /contents: write|docker |npm ci/);
   assert.match(diagnostic, /bash tools\/diagnostic.sh/);

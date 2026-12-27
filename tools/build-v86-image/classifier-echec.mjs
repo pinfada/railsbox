@@ -833,11 +833,12 @@ export function formaterEchec(diag, etape = "") {
     diag.message,
     "",
   ];
-  if (diag.extrait) {
-    const cloture = "`".repeat(Math.max(3, plusLongueSuiteDApostrophes(diag.extrait) + 1));
-    lignes.push("**Extrait du journal**", "", `${cloture}text`, diag.extrait, cloture, "");
-  }
   lignes.push(`**Remède** : ${diag.remede}`, "");
+  if (diag.extrait) {
+    lignes.push("<details><summary>Extrait du journal</summary>", "");
+    const cloture = "`".repeat(Math.max(3, plusLongueSuiteDApostrophes(diag.extrait) + 1));
+    lignes.push(`${cloture}text`, diag.extrait, cloture, "", "</details>", "");
+  }
   return `${lignes.join("\n")}\n`;
 }
 
