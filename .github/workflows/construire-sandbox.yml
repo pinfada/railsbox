@@ -18,7 +18,15 @@ name: Construire la sandbox
 
 on:
   workflow_call:
+    outputs:
+      empreinte:
+        description: "Empreinte de la page, de la configuration et du badge"
+        value: ${{ jobs.construire.outputs.empreinte }}
     inputs:
+      verification-separee:
+        description: "Le modèle vérifie Pages dans un job dédié"
+        type: boolean
+        default: false
       app-path:
         description: "Chemin de l'application Rails dans le dépôt appelant"
         type: string
@@ -90,6 +98,8 @@ env:
 
 jobs:
   construire:
+    outputs:
+      empreinte: ${{ steps.empreinte.outputs.valeur }}
     # ubuntu-24.04 et non ubuntu-latest : l'image ubuntu-26.04 embarque Docker
     # Engine 29.4.2, dont le profil seccomp refuse socketcall(2) (mitigation
     # CVE-2026-31431, annulée en 29.4.3 — moby/moby#52506). La glibc i386 y fait
@@ -98,8 +108,7 @@ jobs:
     # ubuntu-latest fournira un moteur ≥ 29.4.3 (build-app-disk.sh le sonde).
     runs-on: ubuntu-24.04
     timeout-minutes: 90
-    permissions:
-      contents: write
+    # Le workflow appelant donne contents: read pour un essai et write pour publier.
     # Les entrées de l'appelant ne s'interpolent JAMAIS directement dans un
     # bloc run : elles transitent par l'environnement, où le shell les traite
     # comme des données. En workflow_call le dommage serait auto-infligé
@@ -188,6 +197,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: application
+          persist-credentials: false
 
       - name: Récupération de railsbox
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -195,6 +205,7 @@ jobs:
           repository: ${{ inputs.railsbox-repo }}
           ref: ${{ inputs.railsbox-ref }}
           path: railsbox
+          persist-credentials: false
 
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
@@ -248,6 +259,7 @@ jobs:
       # milieu de cinq cents lignes de journal — et un refus doit tomber avant
       # les neuf minutes de réassemblage du rootfs.
       - name: Plan de construction
+        id: plan
         working-directory: railsbox
         run: |
           set -eu
@@ -257,12 +269,12 @@ jobs:
           # Sans lui, une égalité stricte (ruby "3.3.10") n'échouait qu'au
           # bundle install de app.Dockerfile — Bundler::RubyVersionMismatch,
           # plusieurs minutes après le début de la construction.
-          bash tools/diagnostic.sh "$app" "$SB_VERSION_BASE" "$SB_NOM" > plan.env
+          bash tools/diagnostic.sh "$app" "$SB_VERSION_BASE" "$SB_NOM" construction > plan.env
           # Les valeurs sont déjà entre apostrophes (manifest-to-args.mjs) :
           # sourcer ce fragment n'évalue jamais un $(commande) d'un railsbox.yml.
           . ./plan.env
           {
-            echo "### Plan de construction"
+            echo "<details><summary>Plan de construction</summary>"
             echo ""
             echo "| Élément | Valeur |"
             echo "|---|---|"
@@ -272,6 +284,8 @@ jobs:
             echo "| Précompilation des assets | \`$ASSETS_STAGE\` |"
             echo "| Outils d'assets sans binaire i386 | ${BINARY_ASSET_GEMS:-aucun} |"
             echo "| Scripts npm de build | ${ASSET_SCRIPTS:-aucun} |"
+            echo ""
+            echo "</details>"
           } >> "$GITHUB_STEP_SUMMARY"
           rm -f plan.env
 
@@ -479,6 +493,19 @@ jobs:
             find publication -type f | wc -l
           } 2>&1 | tee "$SB_JOURNAL"
 
+      - name: Construction terminée
+        id: empreinte
+        working-directory: railsbox
+        run: |
+          set -eu
+          echo "valeur=$(node tools/verifier-pages.mjs --empreinte publication)" >> "$GITHUB_OUTPUT"
+          echo "## Construction réussie" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$IN_PUBLISH" = false ]; then
+            echo "Aucun fichier publié. Vérifiez les données, les sources et la destination avant de choisir Publier." >> "$GITHUB_STEP_SUMMARY"
+          fi
+        env:
+          IN_PUBLISH: ${{ inputs.publish }}
+
       - name: Publication sur gh-pages
         if: ${{ inputs.publish }}
         working-directory: railsbox/publication
@@ -534,7 +561,7 @@ jobs:
       # les réunir est tentée — sans jamais faire échouer l'étape, ni se
       # présenter comme concluante quand elle ne l'est pas.
       - name: Récapitulatif
-        if: ${{ inputs.publish }}
+        if: ${{ inputs.publish && !inputs.verification-separee }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -691,7 +718,7 @@ jobs:
       # veut creuser. L'extrait est caviardé : le journal capturé par tee n'a
       # pas traversé le masquage des secrets du runner.
       - name: Pourquoi la construction a échoué
-        if: failure()
+        if: failure() && steps.plan.outcome != 'failure'
         working-directory: railsbox
         run: |
           set -eu

@@ -1,0 +1,56 @@
+name: Confirmer la publication Pages
+on:
+  workflow_call:
+    inputs:
+      empreinte:
+        required: true
+        type: string
+
+jobs:
+  verifier:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    permissions:
+      contents: read
+      pages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: pinfada/railsbox
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 22
+      - name: Vérifier la source et demander le déploiement
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          depot="$GITHUB_REPOSITORY"
+          api="repos/$depot/pages"
+          attente() {
+            {
+              echo "## Construction réussie · Publication en attente"
+              echo ""
+              echo "$1"
+              echo ""
+              echo "Relancez uniquement le job en échec avec Re-run failed jobs. La branche gh-pages est déjà prête."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          }
+          if ! source=$(gh api "$api" --jq '[.build_type, .source.branch, .source.path] | join(" ")' 2>&1); then
+            case "$source" in
+              *"HTTP 404"*) attente "Dans [Settings → Pages](https://github.com/$depot/settings/pages), choisissez Deploy from a branch → gh-pages → / (root) puis Save. Si Pages est indisponible sur un dépôt privé, utilisez la [vitrine séparée](https://github.com/pinfada/railsbox/blob/main/docs/depot-prive.md)." ;;
+              *) attente "Vérifiez les droits Pages du dépôt et la permission pages: write du job pages." ;;
+            esac
+          fi
+          if [ "$source" != "legacy gh-pages /" ]; then
+            attente "Vérifiez la [source Pages](https://github.com/$depot/settings/pages). Elle doit servir gh-pages à la racine. Conservez tout site existant en utilisant une vitrine séparée."
+          fi
+          # Un push effectué via GITHUB_TOKEN ne lance pas Pages.
+          gh api --method POST "$api/builds" --silent || echo "::warning::Déploiement non déclenché. Vérification du site déjà en ligne."
+      - name: Comparer la version publique avec la construction
+        env:
+          EMPREINTE: ${{ inputs.empreinte }}
+        run: node tools/verifier-pages.mjs "$GITHUB_REPOSITORY" "$EMPREINTE" >> "$GITHUB_STEP_SUMMARY"

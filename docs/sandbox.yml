@@ -2,28 +2,58 @@ name: Railsbox
 on:
   workflow_dispatch:
     inputs:
-      publier:
-        description: "Publier le code et les données de démonstration sur GitHub Pages"
-        type: boolean
-        default: false
       base:
-        description: "Base Ruby"
+        description: "Base Ruby du diagnostic et de la construction"
         type: choice
         options: ["3.3-r2", "3.3-r3", "3.4", "4.0", "4.0.10"]
         default: "3.3-r2"
+      construire:
+        description: "Construire sans publier (aucune case = diagnostic seul)"
+        type: boolean
+        default: false
+      publier:
+        description: "Publier les sources et les données, remplacer gh-pages (laisser l’autre case vide)"
+        type: boolean
+        default: false
 
 jobs:
+  choix:
+    if: ${{ inputs.construire && inputs.publier }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - run: |
+          echo "Choisissez une seule case. Aucune publication effectuée." >> "$GITHUB_STEP_SUMMARY"
+          exit 1
   diagnostic:
-    if: ${{ !inputs.publier }}
+    if: ${{ !inputs.publier && !inputs.construire }}
     uses: pinfada/railsbox/.github/workflows/diagnostic.yml@main
     permissions:
       contents: read
     with:
       base: ${{ inputs.base }}
+  construction:
+    if: ${{ inputs.construire && !inputs.publier }}
+    uses: pinfada/railsbox/.github/workflows/construire-sandbox.yml@main
+    permissions:
+      contents: read
+    with:
+      base: ${{ inputs.base }}
+      publish: false
   publication:
-    if: ${{ inputs.publier }}
+    if: ${{ inputs.publier && !inputs.construire }}
     uses: pinfada/railsbox/.github/workflows/construire-sandbox.yml@main
     permissions:
       contents: write
     with:
       base: ${{ inputs.base }}
+      publish: true
+      verification-separee: true
+  pages:
+    needs: publication
+    uses: pinfada/railsbox/.github/workflows/confirmer-pages.yml@main
+    permissions:
+      contents: read
+      pages: write
+    with:
+      empreinte: ${{ needs.publication.outputs.empreinte }}
