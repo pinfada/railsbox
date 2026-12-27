@@ -6,7 +6,7 @@
 
 **Share your Rails app with a single URL.** Each visitor gets a temporary instance in their browser. GitHub Actions builds the app and GitHub Pages serves the files. There is no Rails server to maintain.
 
-**[Try the demo](https://pinfada.github.io/railsbox-demo/)** · **[Check my project](#get-started-in-5-minutes)** · [Explore examples](docs/galerie.en.md)
+**[Try Railsbox](https://pinfada.github.io/railsbox-demo/)** · **[Explore 4 live Rails applications](docs/galerie.en.md)** · [Check my project](#get-started-in-5-minutes)
 
 Choose **Créer un billet**, enter a title and some text, then select **Enregistrer**. Allow several dozen seconds for the first visit.
 
@@ -27,7 +27,7 @@ Choose **Créer un billet**, enter a title and some text, then select **Enregist
 | Know what loading costs                        | **[Performance](docs/performances.en.md)**                                                                     |
 | Ask a question                                 | **[Discussions · Q&A](https://github.com/pinfada/railsbox/discussions/categories/q-a)**                        |
 | Show my sandbox                                | **[Discussions · Show and tell](https://github.com/pinfada/railsbox/discussions/categories/show-and-tell)**    |
-| Contribute                                     | **[Contributing guide](CONTRIBUTING.md)**                                                                      |
+| Contribute                                     | **[Contributing guide](CONTRIBUTING.en.md)**                                                                      |
 
 ---
 
@@ -137,7 +137,7 @@ The details, the base revisions, and what requires a change on your side:
 | **[Field notes](docs/retour-experience.en.md)**                                        | the challenges solved — the project's memory                                      |
 | **[Decisions (ADR)](docs/decisions/)**                                                 | why the structural choices were made                                              |
 | **[Threat model](SECURITY.md)**                                                        | what is protected, what is not                                                    |
-| **[Contributing](CONTRIBUTING.md)**                                                    | how to help
+| **[Contributing](CONTRIBUTING.en.md)**                                                    | how to help
 | **[Code of Conduct](CODE_OF_CONDUCT.en.md)**                                            | what is expected of everyone in the project's spaces                                                                       |
 
 **[Q&A](https://github.com/pinfada/railsbox/discussions/categories/q-a)** for a

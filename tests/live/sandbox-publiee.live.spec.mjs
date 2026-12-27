@@ -297,7 +297,10 @@ test.describe("Sandbox publiée", () => {
     const fautifs = [];
     for (const trace of artefacts) {
       const entetes = await trace.requete.allHeaders();
-      const hors = enTetesNonSafelistes(entetes);
+      const hors = enTetesNonSafelistes(
+        entetes,
+        trace.url === new URL("disks/v86-config.json", URL_SANDBOX).href,
+      );
       if (hors.length > 0) fautifs.push(`${trace.url} → ${hors.join(", ")}`);
     }
     expect(

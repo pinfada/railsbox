@@ -1,14 +1,8 @@
-# Chantiers ouverts
+# Pistes de contribution
 
-Neuf chantiers réellement abordables par quelqu'un qui n'a pas écrit ce dépôt.
-Chacun porte son **contexte** (pourquoi il existe, et ce qui le rend faisable),
-les **fichiers concernés**, et un **critère de réussite** vérifiable — pas une
-intention, une preuve qu'on peut relire dans une PR.
+Ces notes conservent le contexte des décisions. Certaines pistes ont avancé depuis leur rédaction. Par exemple, la CI teste désormais pnpm, la construction accepte `railsbox-repo` et la documentation existe en anglais. Commencez par [le guide de contribution](../CONTRIBUTING.md) puis vérifiez ce qui reste à faire dans les [issues](https://github.com/pinfada/railsbox/issues) ou les [discussions](https://github.com/pinfada/railsbox/discussions/categories/ideas).
 
-Ils sont classés du plus accessible au plus engageant. Aucun n'est réservé :
-annoncez-vous dans une issue avant de commencer, pour ne pas doubler quelqu'un.
-
-Prérequis notés une fois pour toutes :
+## Prérequis pour reproduire les essais
 
 - **Node seul** — `npm ci` suffit, aucun artefact, aucune VM.
 - **Navigateur** — plus `npx playwright install --with-deps chromium`.

@@ -1,0 +1,21 @@
+name: Autre bug reproductible / Other reproducible bug
+description: Problème de documentation, d’installation ou d’outillage. English welcome.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Pour une faille, utilisez le [canal privé](https://github.com/pinfada/railsbox/security/advisories/new). Retirez secrets, cookies et données personnelles.
+  - type: textarea
+    id: steps
+    attributes:
+      label: Étapes minimales / Steps to reproduce
+      description: Précisez la version de Railsbox, la commande ou la page concernée.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Résultat attendu et observé / Expected and actual result
+    validations:
+      required: true

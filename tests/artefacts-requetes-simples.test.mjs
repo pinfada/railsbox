@@ -228,6 +228,13 @@ test("le classement des en-têtes de la recette en ligne a bien des dents", () =
     "user-agent": "Chromium",
   };
   assert.deepEqual(enTetesNonSafelistes(observes), []);
+  const recharge = { "cache-control": "no-cache", pragma: "no-cache" };
+  assert.deepEqual(enTetesNonSafelistes(recharge), ["cache-control", "pragma"]);
+  assert.deepEqual(enTetesNonSafelistes(recharge, true), []);
+  assert.deepEqual(
+    enTetesNonSafelistes({ ...recharge, pragma: "autre", Authorization: "x" }, true),
+    ["authorization", "pragma"],
+  );
   assert.deepEqual(
     enTetesNonSafelistes({
       ...observes,

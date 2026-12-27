@@ -66,8 +66,18 @@ const PREFIXES_AGENT = ["sec-", ":"];
  * @param {Record<string, string>} entetes
  * @returns {string[]}
  */
-export function enTetesNonSafelistes(entetes) {
+export function enTetesNonSafelistes(entetes, configurationLocale = false) {
+  // fetch(..., {cache: "reload"}) sur la configuration locale fait ajouter
+  // ces deux valeurs par Chromium. Les disques et les autres origines restent contrôlés.
   return Object.keys(entetes)
+    .filter(
+      (nom) =>
+        !(
+          configurationLocale &&
+          ["cache-control", "pragma"].includes(nom.toLowerCase()) &&
+          entetes[nom] === "no-cache"
+        ),
+    )
     .map((nom) => nom.toLowerCase())
     .filter(
       (nom) =>

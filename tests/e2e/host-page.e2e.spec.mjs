@@ -169,14 +169,24 @@ test.describe("Page hôte", () => {
 test("le Service Worker est enregistré sans cache pour ses imports", async ({ page }) => {
   await blockExternalTraffic(page);
   await page.goto("/");
-  const registration = await page.evaluate(async () => {
-    const vue = /** @type {any} */ (globalThis);
-    const reg = await vue.navigator.serviceWorker.getRegistration();
-    return reg ? { updateViaCache: reg.updateViaCache } : null;
-  });
-  expect(registration, "aucun Service Worker enregistré").not.toBeNull();
-  expect(
-    registration?.updateViaCache,
-    "les imports du worker doivent contourner le cache HTTP",
-  ).toBe("none");
+  // L'installation est asynchrone et peut provoquer une nouvelle navigation.
+  await expect
+    .poll(
+      async () =>
+        page
+          .evaluate(async () => {
+            const vue = /** @type {any} */ (globalThis);
+            const reg = await vue.navigator.serviceWorker.getRegistration();
+            return reg?.updateViaCache ?? null;
+          })
+          .catch((error) => {
+            if (error.message.includes("Execution context was destroyed")) return null;
+            throw error;
+          }),
+      {
+        timeout: SERVICE_WORKER_TIMEOUT_MS,
+        message: "Le Service Worker doit être enregistré avec updateViaCache=none",
+      },
+    )
+    .toBe("none");
 });

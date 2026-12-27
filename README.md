@@ -6,7 +6,7 @@
 
 **Transformez votre application Rails en démo partageable par URL.** Chaque visiteur dispose de sa propre instance temporaire dans son navigateur. GitHub Actions prépare l’application et GitHub Pages sert les fichiers. Vous n’avez aucun serveur Rails à maintenir.
 
-**[Essayer la démo](https://pinfada.github.io/railsbox-demo/)** · **[Vérifier mon projet](#démarrer-en-5-minutes)** · [Explorer les exemples](docs/galerie.md)
+**[Essayer Railsbox](https://pinfada.github.io/railsbox-demo/)** · **[Découvrir 4 applications Rails en fonctionnement](docs/galerie.md)** · [Vérifier mon projet](#démarrer-en-5-minutes)
 
 Dans la démo, cliquez sur **Créer un billet**, saisissez un titre et un texte, puis choisissez **Enregistrer**. Le premier démarrage peut prendre plusieurs dizaines de secondes.
 
