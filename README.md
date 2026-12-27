@@ -4,24 +4,13 @@
 
 [![Try with railsbox](https://pinfada.github.io/railsbox-demo/badge.svg)](https://pinfada.github.io/railsbox-demo/)
 
-**railsbox transforme une application Rails en démonstration jouable dans le
-navigateur.** Vous collez un workflow GitHub Actions dans votre dépôt, vous
-obtenez une URL publique où Puma, la base de données et vos gems C natives
-tournent dans une VM Linux x86 émulée — sans serveur, sans conteneur, sans
-facture.
+**Transformez votre application Rails en démo partageable par URL.** Chaque visiteur dispose de sa propre instance temporaire dans son navigateur. GitHub Actions prépare l’application et GitHub Pages sert les fichiers. Vous n’avez aucun serveur Rails à maintenir.
 
-**Essayer tout de suite → [pinfada.github.io/railsbox-demo](https://pinfada.github.io/railsbox-demo/)**
+**[Essayer la démo](https://pinfada.github.io/railsbox-demo/)** · **[Vérifier mon projet](#démarrer-en-5-minutes)** · [Explorer les exemples](docs/galerie.md)
 
-**[Explorer les quatre démonstrations](docs/galerie.md)**
+Dans la démo, cliquez sur **Créer un billet**, saisissez un titre et un texte, puis choisissez **Enregistrer**. Le premier démarrage peut prendre plusieurs dizaines de secondes.
 
-Exemple réel : [Zealot 6.2.2 tournant dans railsbox](https://pinfada.github.io/zealot/) —
-démonstration non officielle, code source de l'application inchangé.
-
-|                            |                                                                                                             |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| **Du vrai Rails**          | votre application, non modifiée : Puma, PostgreSQL ou SQLite, vos gems natives, vos migrations, vos seeds     |
-| **Dans le navigateur**     | tout s'exécute dans l'onglet du visiteur, qui reçoit sa propre instance jetable                               |
-| **Sans serveur permanent** | un hébergement statique suffit ; le lien ne tombe pas et ne coûte rien                                        |
+**À savoir avant de commencer** — SQLite et PostgreSQL sont pris en charge. La démo fonctionne sans réseau sortant ni WebSockets. Les visiteurs peuvent consulter les fichiers embarqués. [Vérifier les limites](docs/compatibilite.md).
 
 ---
 
@@ -44,86 +33,58 @@ démonstration non officielle, code source de l'application inchangé.
 
 ## Démarrer en 5 minutes
 
-### 1. Tester sans publier
+### 1. Lancer le diagnostic
 
-1. Dans votre dépôt Rails, ouvrez **Add file → Create new file**. Nommez le fichier `.github/workflows/sandbox.yml`.
-2. Copiez le [modèle complet](docs/sandbox.yml) et enregistrez-le sur la branche par défaut. Si un workflow existe déjà, conservez-le.
-3. Dans **Actions → Railsbox → Run workflow**, laissez **Publier** décoché. Le diagnostic lit le projet sans installer ses dépendances, construire de VM ni publier de fichiers.
-4. Ouvrez le résumé de l’exécution. Corrigez les blocages indiqués puis relancez le diagnostic. Un résultat sans blocage ne garantit pas que Rails démarrera.
+Le modèle convient à un dépôt GitHub avec `Gemfile` et `Gemfile.lock` à la racine. Il faut pouvoir ajouter un workflow sur la branche par défaut et lancer GitHub Actions. Pour une application en sous-dossier, indiquez le même `app-path` dans les trois appels Railsbox du [modèle](docs/sandbox.yml).
 
-**Pour publier**, vérifiez que le code et les données peuvent être partagés et que la branche `gh-pages` peut être remplacée. Relancez le même workflow en cochant **Publier**. La construction refait le diagnostic avant de télécharger la base.
+1. Dans votre dépôt Rails, ouvrez **Add file → Create new file** et nommez le fichier `.github/workflows/sandbox.yml`.
+2. Copiez le [modèle complet](docs/sandbox.yml) et intégrez-le à la branche par défaut. Si un fichier existe déjà, comparez les deux avant toute modification.
+3. Dans **Actions → Railsbox → Run workflow**, laissez les deux cases décochées. Ce premier essai lit les fichiers sans installer de dépendances ni publier.
+4. Lisez **Prochaine étape** dans le résumé. Pour une exigence Ruby `3.4.3`, choisissez le tag `3.4` et relancez le diagnostic. Gardez cette base lors des étapes suivantes. Si aucune base ne convient, consultez la [compatibilité](docs/compatibilite.md) avant de modifier le Gemfile.
 
 <details>
-<summary>Variante pour publier automatiquement à chaque push</summary>
+<summary>Installer depuis un terminal avec Git et Node.js 22 ou plus récent</summary>
 
+Depuis le dossier parent du projet, remplacez `mon-app` par son nom. La première commande Node ne modifie rien. La seconde crée le workflow si le diagnostic passe et si le fichier est absent.
 
-Dans votre dépôt Rails, créez `.github/workflows/sandbox.yml` :
-
-```yaml
-name: Sandbox railsbox
-on:
-  push:
-    branches: [main, master] # ← votre branche par défaut
-  workflow_dispatch:
-
-jobs:
-  sandbox:
-    uses: pinfada/railsbox/.github/workflows/construire-sandbox.yml@main
-    permissions:
-      contents: write
+```sh
+git clone --depth 1 https://github.com/pinfada/railsbox.git
+node railsbox/tools/demarrer.mjs ./mon-app
+node railsbox/tools/demarrer.mjs ./mon-app --installer
 ```
 
-Le dépôt railsbox est public : n'importe quel dépôt peut référencer ce workflow.
-
-> **Vérifiez la ligne `branches:`.** Un filtre qui ne nomme pas votre branche par
-> défaut ne déclenche jamais rien, et **GitHub ne le signale pas** — le workflow
-> semble simplement absent. Dans le doute, lancez une première construction à la
-> main (bouton _Run workflow_).
+Si le diagnostic propose une autre base, ajoutez par exemple `--base 3.4` aux deux commandes Node. Relisez le fichier créé, intégrez-le à la branche par défaut puis reprenez au point 3. L’outil local suppose une application à la racine du dépôt.
 
 </details>
 
-> **`@main` bouge.** Sur une démonstration montrée à des tiers, épinglez une
-> version : `…/construire-sandbox.yml@v2.3.0`
-> ([toutes les versions](https://github.com/pinfada/railsbox/releases)). La version employée est écrite en première
-> ligne du journal de boot de chaque sandbox — c'est ce qu'on vous demandera si
-> vous signalez un problème.
+### 2. Construire puis publier
 
-> **Un dépôt privé ne protège pas le code publié.** Chaque visiteur peut lire les sources Rails, les données et la mémoire contenues dans les fichiers téléchargés. Utilisez des données fictives et des clés jetables. Publiez uniquement du code que vous pouvez partager. [Modèle de menace](SECURITY.md)
+| Dans Run workflow | Résultat attendu |
+| --- | --- |
+| Aucune case | Diagnostic en lecture seule. Dépliez le rapport pour les avertissements. |
+| **Construire sans publier** uniquement | Construction complète sans écriture sur `gh-pages`. En cas d’échec, appliquez le remède du résumé avant de relancer. |
+| **Publier** uniquement | Nouvelle construction, remplacement de `gh-pages` et vérification de la version servie. |
 
-> **Votre dépôt est privé ?** Sur un compte gratuit, GitHub Pages ne sert pas
-> les dépôts privés. Le workflow vous avertit et propose la publication vers un
-> dépôt vitrine public — voir le **[guide dépôt privé](docs/depot-prive.md)**.
+Comptez environ neuf minutes par construction, hors file d’attente. La taille et le coût dépendent du projet et de votre forfait Actions. Le test de construction est facultatif. Cocher les deux cases interrompt le lancement.
 
-**Aperçu facultatif au démarrage.** Placez `railsbox-preview.jpg` (JPEG de 200 Kio maximum) à la racine de l’application Rails avant publication. Retirez les informations sensibles et les métadonnées. La capture s’affiche pendant le démarrage et disparaît au chargement de la première page.
+> **Avant de publier**, vérifiez que chacun peut lire vos sources Rails, les données initiales et la mémoire embarquée. Retirez les secrets, utilisez des clés jetables et des données fictives. Chaque publication remplace entièrement `gh-pages`. Si cette branche héberge déjà un site ou si le dépôt est privé, choisissez une [vitrine séparée](docs/depot-prive.md). Consultez le [modèle de menace](SECURITY.md).
 
-### 2. Activez GitHub Pages sur la branche `gh-pages`
+### 3. Vérifier et partager
 
-Attendez la fin de la première publication pour que `gh-pages` existe.
+| Ce que vous voyez | Action suivante |
+| --- | --- |
+| **Railsbox** est absent de l’onglet Actions | Vérifiez le chemin du fichier, la branche par défaut et l’autorisation des workflows réutilisables. |
+| **Construction réussie** | Si vous avez choisi de publier, attendez le résultat du job `pages`. |
+| **Publication en attente** ou 404 | Dans **Settings → Pages**, choisissez **Deploy from a branch → gh-pages → / (root) → Save**. Attendez la fin du déploiement puis cliquez sur **Re-run failed jobs**. |
+| 403 ou autorisation refusée | Vérifiez les règles Actions du dépôt, `contents: write` pour la publication et `pages: write` pour le job Pages. |
+| Ancienne version ou domaine personnalisé | Vérifiez la source et l’adresse indiquées dans Settings → Pages. Le contrôle automatique vise l’adresse GitHub Pages standard. |
+| **Fichiers de la démo vérifiés** | Ouvrez l’URL en navigation privée, attendez le premier écran interactif et essayez une action. Copiez ensuite le lien et le badge Markdown du résumé. |
 
-_Settings → Pages → Source : Deploy from a branch → `gh-pages` / `(root)`._
-Chaque construction republie votre démonstration sur
-`https://<compte>.github.io/<depot>/`.
+Le modèle demande une [construction Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site) après le push, sans changer les réglages de votre site. Il compare la page, la configuration et le badge aux fichiers construits. Vous validez le démarrage de Rails dans le navigateur.
 
-> **`gh-pages` est entièrement remplacée à chaque construction.** Si vous y
-> publiez déjà autre chose, publiez la sandbox ailleurs avec l'entrée
-> `target-repo` (voir « [Entrées du workflow](docs/configuration.md) »).
+**Aperçu facultatif.** Placez `railsbox-preview.jpg` à la racine de l’application avant la construction (JPEG de 200 Kio maximum, sans données sensibles ni métadonnées).
 
-### 3. Collez le badge
-
-```markdown
-[![Try with railsbox](https://<compte>.github.io/<depot>/badge.svg)](https://<compte>.github.io/<depot>/)
-```
-
-Le workflow imprime ce badge tout prêt, avec vos URL, dans le résumé de chaque
-construction. Il est servi par votre propre sandbox, pas par un générateur
-tiers.
-
-> **C'est à vous de le coller, et c'est délibéré.** railsbox n'écrit JAMAIS dans
-> votre branche par défaut : il ne pousse que sur `gh-pages`.
-
-Comptez **~9 minutes** par construction, et **~150–350 Mo** hébergés dans votre
-dépôt selon votre application. Le détail est dans
-« [Performances](docs/performances.md) ».
+Les références `@main` évoluent. Pour figer votre intégration, utilisez une même révision contenant les trois workflows réutilisables et alignez `railsbox-ref` sur celle-ci dans les appels de diagnostic et de construction. [Configuration avancée](docs/configuration.md).
 
 ---
 

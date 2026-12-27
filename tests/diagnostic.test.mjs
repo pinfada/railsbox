@@ -76,3 +76,51 @@ test("les choix du modèle et du diagnostic concordent avec les sources d’arte
   }
   assert.equal(new Set(["3.4", "4.0", "4.0.10"].map(assetsRoot)).size, 3);
 });
+
+test(
+  "Pages ne demande un déploiement que sur gh-pages à la racine",
+  { skip: !existsSync(bash) },
+  (t) => {
+    const yaml = readFileSync(".github/workflows/confirmer-pages.yml", "utf8");
+    const script = yaml
+      .split("run: |\n")[1]
+      .split("\n      - name:")[0]
+      .replace(/^          /gm, "");
+    const dir = mkdtempSync(join(tmpdir(), "railsbox-pages-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    for (const [retour, attendu] of [
+      ["HTTP 404", "Settings → Pages"],
+      ["HTTP 403", "pages: write"],
+      ["legacy main /", "source Pages"],
+      ["legacy gh-pages /docs", "source Pages"],
+      ["legacy gh-pages /", ""],
+    ]) {
+      const file = join(dir, "resume.md");
+      const resultat = spawnSync(bash, ["-s"], {
+        input: `gh() {
+       if [ "$2" = "--method" ]; then echo "$*"; return 0; fi
+       echo "$RETOUR"
+       [[ "$RETOUR" != HTTP* ]]
+     }
+     ${script}`,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          GITHUB_STEP_SUMMARY: file,
+          GITHUB_REPOSITORY: "alice/demo",
+          RETOUR: retour,
+        },
+      });
+      assert.equal(resultat.status, attendu ? 1 : 0, resultat.stderr);
+      if (attendu) {
+        assert.equal(resultat.stdout, "");
+        assert.ok(readFileSync(file, "utf8").includes(attendu));
+        rmSync(file);
+      } else
+        assert.equal(
+          resultat.stdout.trim(),
+          "api --method POST repos/alice/demo/pages/builds --silent",
+        );
+    }
+  },
+);
