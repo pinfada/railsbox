@@ -47,9 +47,9 @@ test("le verrou de dépendances ne contredit pas le paquet", () => {
 });
 
 test("la version a la forme d'un numéro sémantique", () => {
-  // Elle sert à poser un tag `vX.Y.Z` que des dépôts tiers épinglent : une
+  // Elle sert à poser un tag `vX.Y.Z` ou `vX.Y.Z-rc.N` que des dépôts tiers épinglent : une
   // forme libre y deviendrait vite ingérable.
-  assert.match(VERSION_RAILSBOX, /^\d+\.\d+\.\d+$/);
+  assert.match(VERSION_RAILSBOX, /^\d+\.\d+\.\d+(?:-rc\.[1-9]\d*)?$/);
 });
 
 test("la coquille annonce la version dans son journal", () => {

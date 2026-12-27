@@ -84,7 +84,7 @@ Le modèle demande une [construction Pages](https://docs.github.com/en/pages/get
 
 **Aperçu facultatif.** Placez `railsbox-preview.jpg` à la racine de l’application avant la construction (JPEG de 200 Kio maximum, sans données sensibles ni métadonnées).
 
-Les références `@main` évoluent. Pour figer votre intégration, utilisez une même révision contenant les trois workflows réutilisables et alignez `railsbox-ref` sur celle-ci dans les appels de diagnostic et de construction. [Configuration avancée](docs/configuration.md).
+Les références `@main` évoluent. Pour figer votre intégration, utilisez une même révision contenant les trois workflows réutilisables et alignez `railsbox-ref` sur celle-ci dans les quatre appels du modèle, vérification Pages comprise. [Configuration avancée](docs/configuration.md).
 
 ---
 
@@ -141,7 +141,7 @@ Le détail, les révisions de base et ce qui demande une adaptation de votre cod
 | **[Décisions (ADR)](docs/decisions/)**                                         | pourquoi les choix structurants ont été faits                                        |
 | **[Modèle de menace](SECURITY.md)**                                            | ce qui est protégé, ce qui ne l'est pas                                              |
 | **[Adoption](docs/adoption.md)** · **[Utilisateurs](docs/utilisateurs.md)**     | sandboxes détectées, et la liste tenue à la main                                     |
-| **[Contribuer](CONTRIBUTING.md)** · **[Chantiers ouverts](docs/chantiers.md)** | comment aider
+| **[Contribuer](CONTRIBUTING.md)** · **[Premières contributions](docs/premieres-contributions.md)** | comment aider
 | **[Code de conduite](CODE_OF_CONDUCT.md)** | ce qu'on attend de chacun dans les espaces du projet                                                                        |
 
 **[Q&A](https://github.com/pinfada/railsbox/discussions/categories/q-a)** pour

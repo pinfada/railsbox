@@ -124,3 +124,15 @@ test(
     }
   },
 );
+
+test("le modèle permet de figer les quatre workflows et leurs outils au même commit", () => {
+  const modele = readFileSync("docs/sandbox.yml", "utf8");
+  const appels = modele.split("    uses: pinfada/railsbox/").slice(1);
+  assert.equal(appels.length, 4);
+  for (const appel of appels) {
+    const [chemin] = appel.split("@main");
+    assert.match(appel.split(/\n {2}[a-z]+:/)[0], /with:\s+railsbox-ref: main/);
+    const workflow = readFileSync(chemin, "utf8");
+    assert.match(workflow, /ref: \$\{\{ inputs\.railsbox-ref \}\}/);
+  }
+});

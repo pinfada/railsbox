@@ -84,7 +84,7 @@ The template requests a [Pages build](https://docs.github.com/en/pages/getting-s
 
 **Optional preview.** Place `railsbox-preview.jpg` at the Rails root before building (JPEG up to 200 KiB, with sensitive data and metadata removed).
 
-The `@main` references change. To pin your integration, use one revision containing all three reusable workflows and set `railsbox-ref` to that revision in the diagnostic and build calls. [Advanced configuration](docs/configuration.en.md).
+The `@main` references change. To pin your integration, use one revision containing all three reusable workflows and set `railsbox-ref` to that revision in all four calls, including the Pages check. [Advanced configuration](docs/configuration.en.md).
 
 ---
 
@@ -137,7 +137,7 @@ The details, the base revisions, and what requires a change on your side:
 | **[Field notes](docs/retour-experience.en.md)**                                        | the challenges solved — the project's memory                                      |
 | **[Decisions (ADR)](docs/decisions/)**                                                 | why the structural choices were made                                              |
 | **[Threat model](SECURITY.md)**                                                        | what is protected, what is not                                                    |
-| **[Contributing](CONTRIBUTING.en.md)**                                                    | how to help
+| **[Contributing](CONTRIBUTING.en.md)**                                                    | [Three ways to help](docs/premieres-contributions.md#english)
 | **[Code of Conduct](CODE_OF_CONDUCT.en.md)**                                            | what is expected of everyone in the project's spaces                                                                       |
 
 **[Q&A](https://github.com/pinfada/railsbox/discussions/categories/q-a)** for a

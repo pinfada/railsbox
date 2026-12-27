@@ -4,6 +4,8 @@ English and French are welcome. Read the [code of conduct](CODE_OF_CONDUCT.en.md
 
 ## Where to start
 
+[Choose one of three starter tasks](docs/premieres-contributions.md#english).
+
 - [Ask a setup question](https://github.com/pinfada/railsbox/discussions/categories/q-a) or [report a reproducible bug](https://github.com/pinfada/railsbox/issues/new/choose). Remove credentials, cookies and personal data from logs and screenshots.
 - [Report vulnerabilities privately](https://github.com/pinfada/railsbox/security/advisories/new).
 - Open a small PR directly for a focused fix, a regression test or a documentation improvement.

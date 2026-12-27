@@ -4,6 +4,8 @@
 
 ## Choisir une première contribution
 
+[Voir trois missions courtes et leurs critères de réussite](docs/premieres-contributions.md).
+
 - **Question d’installation** → [Questions et réponses](https://github.com/pinfada/railsbox/discussions/categories/q-a).
 - **Bug reproductible** → [chercher un signalement existant](https://github.com/pinfada/railsbox/issues?q=is%3Aissue), puis ouvrir une issue avec les étapes, le résultat attendu et le résultat observé. Retirez les secrets, cookies et données personnelles.
 - **Vulnérabilité** → [signalement privé](https://github.com/pinfada/railsbox/security/advisories/new).
