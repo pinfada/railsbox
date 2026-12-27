@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -15,6 +16,33 @@ test("l'initialiseur Active Storage fournit un Disk local, gardé et désarmable
   assert.match(source, new RegExp(KEEP_VARIABLE));
   assert.match(source, /"service" => "Disk"/);
   assert.match(source, /service = :railsbox_local/);
+});
+
+test("la démo peut installer la gem sans charger le moteur Active Storage", (t) => {
+  const script = `
+require "pathname"
+module Rails
+  def self.application = self
+  def self.config = self
+end
+${buildActiveStorageInitializer()}
+module Rails
+  def self.root = Pathname.new("/app")
+  def self.active_storage
+    @storage ||= Struct.new(:service_configurations, :service).new
+  end
+end
+${buildActiveStorageInitializer()}
+abort unless Rails.active_storage.service == :railsbox_local
+abort unless Rails.active_storage.service_configurations["railsbox_local"]["service"] == "Disk"
+`;
+  const result = spawnSync("ruby", ["-e", script], {
+    encoding: "utf8",
+    env: { ...process.env, RAILSBOX_SANDBOX: "1", [KEEP_VARIABLE]: "0" },
+  });
+  if (result.error && "code" in result.error && result.error.code === "ENOENT")
+    return t.skip("Ruby absent");
+  assert.equal(result.status, 0, result.stderr);
 });
 
 test("buildArgs ne l'émet que pour Active Storage et respecte le désarmement", () => {
