@@ -18,7 +18,8 @@ export function buildActiveStorageInitializer(options = {}) {
   if (!enabled) return "";
   return `# encoding: utf-8
 # Généré par railsbox — stockage local de la sandbox, sans réseau sortant.
-if ENV["RAILSBOX_SANDBOX"] == "1" && ENV["${KEEP_VARIABLE}"] != "1"
+if ENV["RAILSBOX_SANDBOX"] == "1" && ENV["${KEEP_VARIABLE}"] != "1" &&
+    Rails.application.config.respond_to?(:active_storage)
   configurations = Rails.application.config.active_storage.service_configurations ||= {}
   configurations["railsbox_local"] = {
     "service" => "Disk",
