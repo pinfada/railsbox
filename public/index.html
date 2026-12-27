@@ -245,7 +245,7 @@
          invalide la règle entière qui le contient, y compris les sélecteurs
          voisins d'une même liste. Fusionnées, le repli par classe tomberait
          avec elle. Le JS peut donc basculer `aria-expanded` sur #btn-journal,
-         poser `journal-replie` sur <body>, ou les deux. */
+         poser `journal-replie` sur <body class="journal-replie">, ou les deux. */
       body:has(#btn-journal[aria-expanded="false"]) main {
         grid-template-columns: 1fr;
       }
@@ -292,12 +292,14 @@
         word-break: break-word;
       }
       #app-frame,
+      #chargement,
       #apercu {
         grid-column: -2 / -1;
         grid-row: 1;
       }
       @media (max-width: 900px) {
         #app-frame,
+        #chargement,
         #apercu {
           grid-row: -2 / -1;
         }
@@ -438,38 +440,131 @@
         font-size: 0.85rem;
         color: var(--accent);
       }
-      /* État du démarrage : quelle étape, depuis combien de temps. Mesuré sous
-         bridage processeur réel (`npm run test:bridage`) — de 25 s sans bridage
-         à 54 s sur un processeur bridé 8×, pendant lesquelles la coquille
-         n'offrait qu'un journal gris qui défile, puis un cadre vide sous une
-         rangée de badges déjà tous verts. Barre FIXE et non élément de grille :
-         elle apparaît et disparaît sans jamais déplacer la mise en page de
-         l'application. */
+      /* Les détails restent consultables pendant et après le démarrage. */
+      .journal-replie .badges,
+      .journal-replie #env-slot .env-declencheur[data-alerte="non"],
+      #app-frame[hidden] ~ #chargement,
+      #chargement[hidden] {
+        display: none;
+      }
+      .journal-replie .controles {
+        margin-left: auto;
+      }
       #etat-demarrage {
-        position: fixed;
-        inset: auto 0 0 0;
-        z-index: 21;
-        margin: 0;
-        padding: 0.55rem 1.2rem;
-        font-size: 0.78rem;
-        line-height: 1.5;
+        display: block;
+        margin-top: 0.5rem;
         color: var(--text);
-        background: var(--panel);
-        border-top: 2px solid var(--pending);
-        box-shadow: 0 -6px 18px rgb(0 0 0 / 45%);
       }
       #etat-demarrage[hidden] {
         display: none;
       }
-      #etat-demarrage::before {
-        content: "◌ ";
-        color: var(--pending);
+      #chargement {
+        position: relative;
+        display: grid;
+        place-items: center;
+        min-width: 0;
+        min-height: 0;
+        overflow: auto;
+        padding: clamp(12px, 4vw, 40px);
+        background: radial-gradient(ellipse at 50% 40%, #163831, transparent 70%), var(--bg);
       }
-      /* Attente au-delà de ce qui a été mesuré : le ton change, la couleur
-         aussi — sans passer au rouge, qui annoncerait un échec qui n'a pas
-         eu lieu. */
-      #etat-demarrage.tres-lente {
-        border-top-color: var(--error);
+      #apercu + #chargement {
+        grid-template-rows: minmax(0, 3fr) auto minmax(0, 1fr);
+        background: linear-gradient(180deg, transparent 10%, #10192433 38%, #0b111ccc 100%);
+      }
+      #apercu + #chargement .attente {
+        grid-row: 2;
+      }
+      @media (max-aspect-ratio: 3/4) {
+        #apercu + #chargement {
+          grid-template-rows: minmax(0, 1.3fr) auto minmax(0, 1fr);
+        }
+        #apercu img {
+          height: auto;
+          max-height: 100%;
+          mask-image: linear-gradient(black 68%, transparent);
+        }
+        #apercu span {
+          font-size: 0.72rem;
+        }
+      }
+      .attente {
+        width: min(100%, 440px);
+        min-width: 0;
+        padding: clamp(17px, 4vw, 28px);
+        color: #f6fafc;
+        background: #111c26;
+        border: 1px solid #354552;
+        border-radius: 18px;
+        box-shadow: 0 12px 42px #050e1a40;
+      }
+      .attente h2 {
+        margin: 0;
+        font-size: clamp(1.05rem, 3.8vw, 1.35rem);
+        letter-spacing: -0.02em;
+      }
+      .attente p {
+        margin: 0.55rem 0 0;
+        font-size: 0.9rem;
+        line-height: 1.45;
+        color: #c2ced9;
+      }
+      .attente ol {
+        display: flex;
+        list-style: none;
+        padding: 0;
+        gap: 8px;
+        margin: 1.25rem 0 0;
+      }
+      .attente li {
+        flex: 1;
+        font-size: clamp(0.7rem, 2.7vw, 0.81rem);
+        color: #aab8c5;
+        border-top: 4px solid #3c4a59;
+        padding-top: 0.5rem;
+        overflow-wrap: anywhere;
+      }
+      .attente li.terminee {
+        border-color: #52ac86;
+      }
+      .attente li[aria-current] {
+        color: #93f4cc;
+        border-color: #93f4cc;
+        font-weight: 650;
+      }
+      .attente-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.45rem;
+      }
+      #duree {
+        font-size: 0.84rem;
+        font-variant-numeric: tabular-nums;
+        color: #c2ced9;
+        white-space: nowrap;
+      }
+      #conseil-attente {
+        font-size: 0.83rem;
+        margin-top: 1rem;
+      }
+      @media (max-width: 640px) {
+        .journal-replie .titre-bloc {
+          width: auto;
+          flex: 1;
+        }
+        .journal-replie .par-railsbox {
+          display: none;
+        }
+        .journal-replie .controles {
+          width: auto;
+        }
+        .controle {
+          min-height: 40px;
+        }
+        .journal-replie #btn-journal .precision {
+          display: none;
+        }
       }
       @media (prefers-reduced-motion: reduce) {
         .controle,
@@ -588,7 +683,7 @@
         <h1 id="titre-app">Application Rails</h1>
         <span class="par-railsbox">propulsé par railsbox</span>
       </div>
-      <div class="badges">
+      <div class="badges" id="badges-techniques">
         <span class="badge pending" id="badge-sw" role="status">
           <span class="badge-nom">Service Worker</span><span class="badge-etat">en attente</span>
         </span>
@@ -607,8 +702,9 @@
           class="controle"
           id="btn-journal"
           type="button"
-          aria-expanded="true"
-          aria-controls="volet-journal"
+          aria-expanded="false"
+          aria-label="Détails techniques"
+          aria-controls="volet-journal badges-techniques env-slot"
         >
           <!-- Pas de xmlns : en HTML l'analyseur place déjà le SVG dans son
                espace de noms, et l'URL de la spécification serait la seule
@@ -623,7 +719,7 @@
               stroke-linejoin="round"
             />
           </svg>
-          <span class="etiquette">Journal</span>
+          <span class="etiquette">Détails<span class="precision"> techniques</span></span>
         </button>
         <button
           class="controle"
@@ -643,12 +739,7 @@
           </svg>
           <span class="etiquette">Plein écran</span>
         </button>
-        <button
-          class="controle"
-          id="btn-redemarrer"
-          type="button"
-          title="Redémarrer la machine virtuelle"
-        >
+        <button class="controle" id="btn-redemarrer" type="button" title="Redémarrer la démo">
           <svg class="icone" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
             <path
               d="M13.5 8A5.5 5.5 0 1 1 11.6 3.8M13.5 2v3.8H9.7"
@@ -671,6 +762,7 @@
           Tout ce qui suit s'exécute dans cet onglet : la machine virtuelle, le serveur et
           l'application. Les adresses, en-têtes et identifiants de tâches qui y défilent sont ceux
           de votre propre navigateur — rien de tout cela n'est envoyé à un serveur.
+          <span id="etat-demarrage" hidden></span>
         </p>
         <!-- Rempli par main.js à la fin du démarrage : durée totale, part de
              railsbox, part de l'application. Il vit DANS le volet parce qu'il
@@ -692,14 +784,29 @@
         sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-downloads"
       ></iframe>
       <!-- railsbox-preview -->
+      <section id="chargement" aria-labelledby="titre-attente">
+        <div class="attente">
+          <div class="attente-top">
+            <h2 id="titre-attente">Votre démo se prépare</h2>
+            <span id="duree" aria-hidden="true"></span>
+          </div>
+          <p id="phase" role="status" aria-live="polite">
+            Préparation de votre espace de démonstration…
+          </p>
+          <ol aria-label="Étapes du démarrage">
+            <li aria-current="step">Préparation</li>
+            <li>Chargement</li>
+            <li>Ouverture</li>
+          </ol>
+          <p id="conseil-attente" hidden>
+            Le démarrage prend du temps. Ouvrez les détails pour suivre l’avancement.
+          </p>
+        </div>
+      </section>
       <!-- Rempli par main.js quand la sandbox ne peut pas démarrer ; remplace
            alors l'iframe, qui resterait vide et muette. -->
       <section id="diagnostic" role="alert" aria-live="polite" hidden></section>
     </main>
-    <!-- Étape de démarrage en cours et secondes écoulées. Rempli par main.js
-         via public/shared/progression-demarrage.js, retiré dès que la première
-         page de l'application est RENDUE — pas dès qu'elle est demandée. -->
-    <p id="etat-demarrage" role="status" aria-live="polite" hidden></p>
     <link rel="stylesheet" href="env-drawer.css" />
     <script type="module" src="main.js"></script>
   </body>

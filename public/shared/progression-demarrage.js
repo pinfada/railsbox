@@ -56,7 +56,7 @@ export const SEUIL_TRES_LENT_MS = 150_000;
 
 /**
  * @typedef {{
- *   position: number, total: number, titre: string,
+ *   position: number, total: number, titre: string, phase: number, message: string,
  *   secondes: number, lenteur: "normale" | "lente" | "tres-lente",
  *   texte: string,
  * }} EtatProgression
@@ -71,9 +71,17 @@ export function etatProgression({ cle, ecouleMs }) {
   const position = ETAPES_DEMARRAGE.findIndex((etape) => etape.cle === cle);
   if (position < 0) throw new Error(`Étape de démarrage inconnue : ${cle}`);
   const titre = ETAPES_DEMARRAGE[position].titre;
+  const phase = cle === "serviceWorker" || cle === "isolation" ? 0 : cle === "vm" ? 1 : 2;
+  const message = [
+    "Préparation de votre espace de démonstration…",
+    "Chargement de la démo dans votre navigateur…",
+    "Ouverture de la première page…",
+  ][phase];
   const secondes = Math.max(0, Math.floor(ecouleMs / 1000));
   const lenteur = niveauLenteur(ecouleMs);
   return {
+    phase,
+    message,
     position: position + 1,
     total: ETAPES_DEMARRAGE.length,
     titre,
@@ -96,8 +104,7 @@ function niveauLenteur(ecouleMs) {
 }
 
 /**
- * Phrase ajoutée quand l'attente dépasse ce qui a été mesuré. Elle dit deux
- * choses et rien d'autre : ce qui est normal, et que ce n'est pas bloqué.
+ * Le temps écoulé ne suffit pas à diagnostiquer un blocage.
  * @param {"normale" | "lente" | "tres-lente"} lenteur
  * @returns {string}
  */
@@ -105,12 +112,9 @@ function complement(lenteur) {
   if (lenteur === "normale") return "";
   const reference = `${Math.round(REFERENCE_MS.rapide / 1000)}–${Math.round(REFERENCE_MS.lent / 1000)} s mesurées`;
   if (lenteur === "lente") {
-    return ` — plus lent que la référence (${reference}) : ce processeur émule la VM au ralenti, mais rien n'est bloqué.`;
+    return ` — plus lent que la référence (${reference}). Consultez le journal pour vérifier la dernière étape.`;
   }
-  return (
-    ` — bien au-delà de la référence (${reference}). Sur un appareil très lent, l'application finit` +
-    " par s'afficher ; la sandbox n'abandonne pas d'elle-même."
-  );
+  return ` — bien au-delà de la référence (${reference}). La première page reste en attente.`;
 }
 
 /**

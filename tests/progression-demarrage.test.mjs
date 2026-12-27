@@ -41,11 +41,11 @@ test("sous le seuil, aucun commentaire : un démarrage normal n'a rien à justif
   assert.ok(!etat.texte.includes("—"));
 });
 
-test("passé le seuil, le message situe l'attente et dit que rien n'est bloqué", () => {
+test("passé le seuil, le message situe l'attente sans supposer la cause", () => {
   const etat = etatProgression({ cle: "application", ecouleMs: SEUIL_LENTEUR_MS });
   assert.equal(etat.lenteur, "lente");
   assert.match(etat.texte, /25–54 s mesurées/);
-  assert.match(etat.texte, /rien n'est bloqué/);
+  assert.match(etat.texte, /Consultez le journal/);
 });
 
 test("le seuil de lenteur reste au-dessus du pire démarrage mesuré", () => {
@@ -61,7 +61,7 @@ test("le seuil de lenteur reste au-dessus du pire démarrage mesuré", () => {
 test("au second palier, le message change de ton sans annoncer d'échec", () => {
   const etat = etatProgression({ cle: "application", ecouleMs: SEUIL_TRES_LENT_MS });
   assert.equal(etat.lenteur, "tres-lente");
-  assert.match(etat.texte, /n'abandonne pas/);
+  assert.match(etat.texte, /reste en attente/);
   // Un démarrage lent n'est pas un démarrage raté : le mot « échec » ici
   // ferait fuir un visiteur dont l'application allait s'afficher.
   assert.ok(!/échec|erreur/i.test(etat.texte));
@@ -150,4 +150,14 @@ test("une seule minuterie, quel que soit le nombre de changements d'étape", () 
   indicateur.etape("isolation");
   indicateur.etape("vm");
   assert.equal(minuteries, 1);
+});
+
+test("les cinq étapes internes donnent trois messages sans jargon ni compteur", () => {
+  const etats = ETAPES_DEMARRAGE.map(({ cle }) => etatProgression({ cle, ecouleMs: 42000 }));
+  assert.deepEqual(
+    etats.map((e) => e.phase),
+    [0, 0, 1, 2, 2],
+  );
+  assert.equal(new Set(etats.map((e) => e.message)).size, 3);
+  for (const etat of etats) assert.doesNotMatch(etat.message, /VM|Worker|HTTP|42|COI/);
 });
