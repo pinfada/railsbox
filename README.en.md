@@ -129,7 +129,7 @@ depending on your application. Details in
 
 |                        |                                                                                                  |
 | ---------------------- | -------------------------------------------------------------------------------------------------- |
-| **Ruby**               | published: 3.3.12 (`3.3-r2`); 3.4.3 qualified locally, pending a public base                       |
+| **Ruby** | 3.3.12 (`3.3-r2`, `3.3-r3`), 3.4.3 (`3.4`), 4.0.3 (`4.0`), 4.0.10 (`4.0.10`) |
 | **Databases**          | SQLite and PostgreSQL; MySQL/MariaDB refused with an explicit report                                |
 | **Front-end managers** | npm, pnpm and yarn through Corepack; Bun 1.4 from `bun.lock` or `bun.lockb`                           |
 | **Assets**             | importmap, Propshaft, Sprockets, Tailwind, dart-sass, npm chains (esbuild, cssbundling, jsbundling) |

@@ -3,9 +3,9 @@
 import { pathToFileURL } from "node:url";
 
 const revisions = new Map([
-  ["3.4", "base-3.4"],
-  ["4.0", "base-4.0"],
-  ["4.0.10", "base-4.0.10"],
+  ["3.4", "a564c25b6f45e1a427106556e44b2c1d180eaa8a"],
+  ["4.0", "58c9090daa14e0ab4afa694afc88d575f19c78ae"],
+  ["4.0.10", "132472639b40e6247bd56161bcf3b561e2544092"],
 ]);
 
 /** @param {string} base */

@@ -14,7 +14,7 @@ Use the [starter workflow](sandbox.yml) with **Publier** unchecked. The compatib
 
 | | Status |
 | --- | --- |
-| **Ruby** | The public default `3.3-r2` provides Ruby 3.3.12. [3.4.3](https://github.com/pinfada/railsbox/actions/runs/52033798247), [4.0.3](https://github.com/pinfada/railsbox/actions/runs/52033801040) and [4.0.10](https://github.com/pinfada/railsbox/actions/runs/52034699340) passed CI qualification. These three bases are not yet published. |
+| **Ruby** | Default 3.3.12 (`3.3-r2`). Other published versions — [3.4.3](https://github.com/pinfada/railsbox/actions/runs/52035902155) (`3.4`), [4.0.3](https://github.com/pinfada/railsbox/actions/runs/52035921595) (`4.0`), [4.0.10](https://github.com/pinfada/railsbox/actions/runs/52035924544) (`4.0.10`) |
 | **SQLite** | validated end to end: `rails new` + Propshaft + importmap, published and booting online |
 | **PostgreSQL** | supported on the split base/app path, from base `3.3-r2` onward (the workflow default) |
 | **MySQL / MariaDB** | not supported: the build stops with an explicit report |

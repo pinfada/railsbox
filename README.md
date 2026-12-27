@@ -131,7 +131,7 @@ dépôt selon votre application. Le détail est dans
 
 |                          |                                                                                                     |
 | ------------------------ | ----------------------------------------------------------------------------------------------------- |
-| **Ruby**                 | 3.3.12 publié (`3.3-r2`) ; 3.4.3 qualifié localement, en attente d'une base publique                  |
+| **Ruby** | 3.3.12 (`3.3-r2`, `3.3-r3`), 3.4.3 (`3.4`), 4.0.3 (`4.0`), 4.0.10 (`4.0.10`) |
 | **Bases de données**     | SQLite et PostgreSQL ; MySQL/MariaDB refusé avec un rapport explicite                                  |
 | **Gestionnaires front**  | npm, pnpm et yarn via Corepack ; Bun 1.4 depuis `bun.lock` ou `bun.lockb`                               |
 | **Assets**               | importmap, Propshaft, Sprockets, Tailwind, dart-sass, chaînes npm (esbuild, cssbundling, jsbundling)   |

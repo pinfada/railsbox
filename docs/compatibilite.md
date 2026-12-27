@@ -14,7 +14,7 @@ Lancez le [workflow de démarrage](sandbox.yml) avec **Publier** décoché. Le d
 
 | | État |
 | --- | --- |
-| **Ruby** | La base publique par défaut `3.3-r2` fournit Ruby 3.3.12. Les bases [3.4.3](https://github.com/pinfada/railsbox/actions/runs/52033798247), [4.0.3](https://github.com/pinfada/railsbox/actions/runs/52033801040) et [4.0.10](https://github.com/pinfada/railsbox/actions/runs/52034699340) ont passé la qualification en CI. Leur publication reste à effectuer. |
+| **Ruby** | Par défaut 3.3.12 (`3.3-r2`). Autres versions publiées — [3.4.3](https://github.com/pinfada/railsbox/actions/runs/52035902155) (`3.4`), [4.0.3](https://github.com/pinfada/railsbox/actions/runs/52035921595) (`4.0`), [4.0.10](https://github.com/pinfada/railsbox/actions/runs/52035924544) (`4.0.10`) |
 | **SQLite** | validé de bout en bout : `rails new` + Propshaft + importmap, publié et bootant en ligne |
 | **PostgreSQL** | pris en charge sur la voie découplée, à partir de la base `3.3-r2` (la valeur par défaut du workflow) |
 | **MySQL / MariaDB** | non supporté : la construction s'arrête avec un rapport explicite |
