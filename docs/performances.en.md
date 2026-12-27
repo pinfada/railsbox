@@ -29,11 +29,7 @@ summary reports the stage it picked, the Ruby version and the detected database.
 
 When restoring a local or published snapshot, Railsbox now skips the Linux kernel and initrd downloads (31,033,864 bytes combined on base 3.3-r2). Cold boots still fetch both files. An optional preview adds at most 200 KiB.
 
-While the visitor waits, a status bar names the current step and counts the
-seconds ("Step 5/5 · First page rendered by the VM · 31 s"). It exists because
-CPU-throttled measurement demanded it: the final phase — between all-green
-badges and the first painted page — takes 1 s on a desktop but up to 14 s on a
-slow device, with nothing to tell "almost there" from "stuck".
+Visitors see three stages (preparation, loading and opening), the elapsed time and an optional static preview. The panel disappears once the first page loads. After 30 seconds it suggests opening the technical details, where all five internal steps, the service status and the log are available. The details start collapsed and remember the visitor’s choice for that sandbox.
 
 The 1.45 GB shared rootfs is never downloaded whole: v86 reads only the chunks
 it touches, around thirty out of 363. And it reads them only once — the Service

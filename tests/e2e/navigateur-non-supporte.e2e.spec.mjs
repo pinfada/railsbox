@@ -36,6 +36,7 @@ test.describe("Navigateur non pris en charge", () => {
       page.locator("#app-frame"),
       "le cadre applicatif ne doit pas rester affiché et vide",
     ).toBeHidden();
+    await expect(page.locator("#chargement")).toBeHidden();
   });
 
   test("nomme la capacité manquante et ce qu'elle empêche", async ({ page }) => {

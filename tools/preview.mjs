@@ -20,7 +20,7 @@ if (stat) {
     index,
     html.replace(
       marker,
-      '<div id="apercu"><img src="railsbox-preview.jpg" fetchpriority="high" alt="Aperçu statique de l’application"><span>Aperçu · Démarrage en cours</span></div>',
+      '<div id="apercu"><img src="railsbox-preview.jpg" fetchpriority="high" alt="Aperçu statique de l’application"><span>Aperçu non interactif</span></div>',
     ),
   );
 }

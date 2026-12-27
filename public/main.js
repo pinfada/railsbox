@@ -466,14 +466,30 @@ let requetesSql = null;
 // cette attente sur la sandbox publiée : 25 s avant que l'application soit
 // visible sans bridage, 39 s à 6×, 50 à 54 s à 8×. Cette ligne dit où l'on en
 // est, et depuis combien de temps.
+const chargement = document.getElementById("chargement");
+const message = document.getElementById("phase");
+const duree = document.getElementById("duree");
+const conseil = document.getElementById("conseil-attente");
 const indicateur = creerIndicateurDemarrage({
   afficher: (etat) => {
+    // Seules les transitions sont annoncées. Le compteur est hors de la région live.
+    if (message && message.textContent !== etat.message) {
+      message.textContent = etat.message;
+      chargement?.querySelectorAll("li").forEach((item, index) => {
+        item.classList.toggle("terminee", index < etat.phase);
+        if (index === etat.phase) item.setAttribute("aria-current", "step");
+        else item.removeAttribute("aria-current");
+      });
+    }
+    if (duree) duree.textContent = etat.secondes + " s";
+    if (conseil) conseil.hidden = etat.secondes < 30;
     if (!etatElement) return;
     etatElement.textContent = etat.texte + suffixePremierRendu();
     etatElement.classList.toggle("tres-lente", etat.lenteur === "tres-lente");
     etatElement.hidden = false;
   },
   terminer: () => {
+    if (chargement) chargement.hidden = true;
     if (etatElement) etatElement.hidden = true;
   },
 });
@@ -1394,7 +1410,6 @@ function publierBilan() {
 // n'a rien à dire du pli de l'autre. Même raisonnement que le nom du verrou
 // d'élection, même clé de découpage.
 const CLE_JOURNAL = `railsbox:journal:${SHELL_PATH}`;
-const HOTES_MAINTENEUR = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 const TITRE_REDEMARRAGE = "Redémarrer la sandbox ?";
 const DETAIL_REDEMARRAGE =
@@ -1405,18 +1420,6 @@ const DETAIL_REDEMARRAGE =
   "cette mémoire part avec la page.";
 const LIBELLE_REDEMARRAGE = "Redémarrer maintenant";
 const LIBELLE_ANNULER = "Revenir à l'application";
-
-/**
- * Journal déplié par défaut ? Oui chez le mainteneur, non chez le visiteur.
- * C'est un outil de diagnostic : en local, c'est ce qu'on regarde ; sur une
- * sandbox publiée, c'est un tiers d'écran de gris qui défile devant quelqu'un
- * venu voir l'APPLICATION. Le choix explicite du visiteur, lui, prime dans les
- * deux cas.
- * @returns {boolean}
- */
-function journalOuvertParDefaut() {
-  return HOTES_MAINTENEUR.has(location.hostname);
-}
 
 /**
  * `localStorage` LÈVE dans un navigateur qui refuse le stockage (mode privé
@@ -1469,7 +1472,7 @@ function appliquerEtatJournal(bouton, ouvert) {
  */
 function installerJournalRepliable(bouton) {
   const memoire = lirePreference(CLE_JOURNAL);
-  let ouvert = memoire === null ? journalOuvertParDefaut() : memoire === "1";
+  let ouvert = memoire === "1";
   appliquerEtatJournal(bouton, ouvert);
   bouton.addEventListener("click", () => {
     ouvert = !ouvert;

@@ -29,12 +29,7 @@ construction affiche l'étage retenu, la version de Ruby et la base détectée.
 
 Lors de la restauration d’un instantané local ou publié, Railsbox évite désormais de télécharger le noyau Linux et l’initrd (31 033 864 octets au total sur la base 3.3-r2). Le démarrage à froid conserve les deux téléchargements. L’aperçu facultatif ajoute au maximum 200 Kio.
 
-Pendant l'attente, une barre nomme l'étape en cours et compte les secondes
-(« Étape 5/5 · Rendu de la première page par la VM · 31 s »). Elle existe
-parce que la mesure sous processeur bridé l'exigeait : la dernière phase, entre
-badges tous verts et première page affichée, dure 1 s sur une machine de bureau
-mais jusqu'à 14 s sur un appareil lent — sans rien qui distingue « ça arrive »
-de « c'est bloqué ».
+Le visiteur voit trois étapes (préparation, chargement, ouverture), le temps écoulé et un aperçu facultatif signalé comme non interactif. Le panneau disparaît au chargement de la première page. Après 30 secondes, il invite à ouvrir les détails techniques pour consulter les cinq étapes internes, les états des services et le journal. Ce volet est replié par défaut et mémorise le choix du visiteur pour chaque démo.
 
 Le rootfs mutualisé de 1,45 Go n'est jamais téléchargé en entier : v86 en lit
 les morceaux qu'il touche, une trentaine sur 363. Et il ne les lit qu'une fois :

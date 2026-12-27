@@ -104,10 +104,19 @@ test.describe("Page hôte", () => {
       /Étape \d\/\d · .+ · \d+ s/,
       { timeout: SERVICE_WORKER_TIMEOUT_MS },
     );
-    await expect(etat, "l'indicateur doit être une région de statut").toHaveAttribute(
-      "role",
-      "status",
-    );
+    const phase = page.getByRole("status").filter({ hasText: "Chargement de la démo" });
+    await expect(phase).toBeVisible();
+    await expect(page.locator("#chargement [aria-current]")).toHaveText("Chargement");
+    await expect(page.locator("#duree")).toHaveAttribute("aria-hidden", "true");
+    await expect(etat).toBeHidden();
+    await expect(page.locator(".badges")).toBeHidden();
+    await expect(page.locator("#boot-log")).toBeHidden();
+    const bouton = page.getByRole("button", { name: "Détails techniques" });
+    await bouton.click();
+    await expect(etat).toBeVisible();
+    await expect(page.locator(".badges")).toBeVisible();
+    await bouton.click();
+    await expect(page.locator(".badges")).toBeHidden();
     // Le compteur doit AVANCER : figé, il ressemblerait à un blocage — ce qui
     // est exactement l'impression qu'il est censé dissiper.
     await expect(etat, "le compteur de secondes doit progresser").toContainText(/· [1-9]\d* s/, {
