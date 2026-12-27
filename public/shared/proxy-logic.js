@@ -651,6 +651,6 @@ export function escapeHtml(text) {
  */
 export function errorPage(status, message) {
   return `<!doctype html><meta charset="utf-8">
-<body style="font-family:system-ui;background:#101418;color:#dce3ea;padding:2rem">
+<body data-railsbox-erreur="${Number(status)}" style="font-family:system-ui;background:#101418;color:#dce3ea;padding:2rem">
 <h1 style="color:#ff6b6b">${Number(status)}</h1><p>${escapeHtml(message)}</p></body>`;
 }

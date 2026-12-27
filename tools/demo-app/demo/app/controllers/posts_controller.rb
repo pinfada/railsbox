@@ -3,7 +3,7 @@ class PostsController < ApplicationController
 
   # GET /posts
   def index
-    @posts = Post.all
+    @posts = Post.order(id: :desc)
   end
 
   # GET /posts/1
@@ -24,7 +24,7 @@ class PostsController < ApplicationController
     @post = Post.new(post_params)
 
     if @post.save
-      redirect_to @post, notice: "Post was successfully created."
+      redirect_to @post, notice: "Billet créé."
     else
       render :new, status: :unprocessable_content
     end
@@ -33,7 +33,7 @@ class PostsController < ApplicationController
   # PATCH/PUT /posts/1
   def update
     if @post.update(post_params)
-      redirect_to @post, notice: "Post was successfully updated.", status: :see_other
+      redirect_to @post, notice: "Billet modifié.", status: :see_other
     else
       render :edit, status: :unprocessable_content
     end
@@ -42,7 +42,7 @@ class PostsController < ApplicationController
   # DELETE /posts/1
   def destroy
     @post.destroy!
-    redirect_to posts_path, notice: "Post was successfully destroyed.", status: :see_other
+    redirect_to posts_path, notice: "Billet supprimé.", status: :see_other
   end
 
   private
