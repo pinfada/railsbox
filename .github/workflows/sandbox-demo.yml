@@ -8,6 +8,10 @@ name: Sandbox de démonstration
 on:
   workflow_dispatch:
     inputs:
+      diagnostic-only:
+        description: "Diagnostic seul, sans construction ni publication"
+        type: boolean
+        default: false
       base:
         description: "Base Ruby à tester"
         type: choice
@@ -29,7 +33,17 @@ on:
         default: "main"
 
 jobs:
+  diagnostic:
+    if: ${{ inputs.diagnostic-only }}
+    uses: ./.github/workflows/diagnostic.yml
+    permissions:
+      contents: read
+    with:
+      app-path: tools/demo-app/demo
+      base: ${{ inputs.base }}
+      railsbox-ref: ${{ inputs.railsbox-ref }}
   demo:
+    if: ${{ !inputs.diagnostic-only }}
     uses: ./.github/workflows/construire-sandbox.yml
     permissions:
       contents: write
