@@ -6,9 +6,9 @@
 
 **Share your Rails app with a single URL.** Each visitor gets a temporary instance in their browser. GitHub Actions builds the app and GitHub Pages serves the files. There is no Rails server to maintain.
 
-**[Try Railsbox](https://pinfada.github.io/railsbox-demo/)** · **[Explore 4 live Rails applications](docs/galerie.en.md)** · [Check my project](#get-started-in-5-minutes)
+**[Try Railsbox](https://pinfada.github.io/railsbox-demo/)** · **[Explore 4 live Rails applications](docs/galerie.en.md)** · [Check my app’s compatibility](#get-started-in-5-minutes)
 
-Choose **Créer un billet**, enter a title and some text, then select **Enregistrer**. Allow several dozen seconds for the first visit.
+The demo’s interface is in French. Choose **Créer un billet** (“Create a post”), enter a title and some text, then select **Enregistrer** (“Save”). Allow several dozen seconds for the first visit.
 
 **Before you start** — SQLite and PostgreSQL are supported. The demo has no outbound network access or WebSockets. Visitors can read the bundled files. [Review limitations](docs/compatibilite.en.md).
 
@@ -38,9 +38,9 @@ Choose **Créer un billet**, enter a title and some text, then select **Enregist
 Start with a GitHub repository containing `Gemfile` and `Gemfile.lock` at its root. You need permission to add a workflow to the default branch and run GitHub Actions. For a nested app, set the same `app-path` in the diagnostic and both build calls.
 
 1. Choose **Add file → Create new file** in your Rails repository and enter `.github/workflows/sandbox.yml`.
-2. Copy the [complete template](docs/sandbox.yml) and land it on the default branch. Compare any existing workflow before changing it.
-3. Open **Actions → Railsbox → Run workflow** and leave both boxes unchecked. This reads project files without installing dependencies or publishing.
-4. Follow **Prochaine étape** in the run summary. For example, Ruby `3.4.3` requires the `3.4` tag. Run the check again and keep that selection for subsequent runs. If no base matches, check [compatibility](docs/compatibilite.en.md) before changing the Gemfile.
+2. Copy the [complete template](docs/sandbox.yml) and commit it to the default branch. Compare any existing workflow before changing it.
+3. Open **Actions → Railsbox → Run workflow** and leave both boxes unchecked. This reads project files without installing dependencies or publishing. The workflow’s labels and run summaries are in French; this guide gives each one with its translation.
+4. Follow **Prochaine étape** (“Next step”) in the run summary. For example, Ruby `3.4.3` requires the `3.4` tag. Run the check again and keep that selection for subsequent runs. If no base matches, check [compatibility](docs/compatibilite.en.md) before changing the Gemfile.
 
 <details>
 <summary>Install from a terminal with Git and Node.js 22 or later</summary>
@@ -53,7 +53,7 @@ node railsbox/tools/demarrer.mjs ./my-app
 node railsbox/tools/demarrer.mjs ./my-app --installer
 ```
 
-Append the recommended base, for example `--base 3.4`, to both Node commands if needed. Review the new file, land it on the default branch and continue at step 3. The local installer expects Rails at the repository root.
+Append the recommended base, for example `--base 3.4`, to both Node commands if needed. Review the new file, commit it to the default branch and continue at step 3. The local installer expects Rails at the repository root.
 
 </details>
 
@@ -62,10 +62,10 @@ Append the recommended base, for example `--base 3.4`, to both Node commands if 
 | Run workflow selection | Expected result |
 | --- | --- |
 | Neither box | Read-only check. Expand the report to review warnings. |
-| **Construire sans publier** only | Full build without writing to `gh-pages`. Follow the suggested fix in the summary if the build fails. |
-| **Publier** only | Rebuild, replace `gh-pages` and verify the served version. |
+| **Construire sans publier** (“Build without publishing”) only | Full build without writing to `gh-pages`. Follow the suggested fix in the summary if the build fails. |
+| **Publier** (“Publish”) only | Rebuild, replace `gh-pages` and verify the served version. |
 
-Allow about nine minutes per build plus queue time. Storage and cost depend on your project and Actions plan. A trial build is optional. Selecting both boxes stops the run.
+Each build then runs on its own for about nine minutes, plus queue time. Storage and cost depend on your project and Actions plan. A trial build is optional. If you select both boxes, the run stops with an error and publishes nothing.
 
 > **Before publishing**, ensure you can share your Rails source, seed data and memory snapshot. Remove secrets and use disposable keys and synthetic data. Publishing replaces the entire `gh-pages` branch. For a private repository or an existing site, choose a [separate publishing repository](docs/depot-prive.en.md). Review the [security model](SECURITY.md).
 
@@ -74,17 +74,17 @@ Allow about nine minutes per build plus queue time. Storage and cost depend on y
 | What you see | Next action |
 | --- | --- |
 | **Railsbox** missing from Actions | Check the file path, default branch and reusable workflow permissions. |
-| **Construction réussie** | If publishing, wait for the `pages` job. |
-| **Publication en attente** or 404 | Open **Settings → Pages → Deploy from a branch → gh-pages → / (root) → Save**. Wait for deployment, then select **Re-run failed jobs**. |
+| **Construction réussie** (“Build succeeded”) | If publishing, wait for the `pages` job. |
+| **Publication en attente** (“Publication pending”) or 404 | Open **Settings → Pages → Deploy from a branch → gh-pages → / (root) → Save**. Wait for deployment, then select **Re-run failed jobs**. |
 | 403 or permission denied | Check Actions policies, `contents: write` for publication and `pages: write` for the Pages job. |
 | Old version or custom domain | Check the Pages source and domain. Automated checks target the standard GitHub Pages URL. |
-| **Fichiers de la démo vérifiés** | Open the URL in a private window, wait for the app and try an action. Copy the link and Markdown badge from the summary. |
+| **Fichiers de la démo vérifiés** (“Demo files verified”) | Open the URL in a private window, wait for the app and try an action. Copy the link and Markdown badge from the summary. |
 
 The template requests a [Pages build](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site) after pushing, leaving your site settings intact. It compares the page, configuration and badge with the build. Verify Rails startup in your browser.
 
 **Optional preview.** Place `railsbox-preview.jpg` at the Rails root before building (JPEG up to 200 KiB, with sensitive data and metadata removed).
 
-The `@main` references change. To pin your integration, use one revision containing all three reusable workflows and set `railsbox-ref` to that revision in all four calls, including the Pages check. [Advanced configuration](docs/configuration.en.md).
+The `@main` references follow the latest Railsbox code, so they change over time. To pin your integration, use one revision containing all three reusable workflows and set `railsbox-ref` to that revision in all four calls, including the Pages check. [Advanced configuration](docs/configuration.en.md).
 
 ---
 

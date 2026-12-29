@@ -1,6 +1,10 @@
 # Galerie de démonstrations Railsbox
 
-Chaque lien ouvre une sandbox distincte hébergée par pinfada. Ouvrez-les une par une et laissez quelques instants à Linux et Rails pour démarrer.
+Chaque démonstration ci-dessous est une vraie application Rails, non modifiée, qui tourne entièrement dans l’onglet de votre navigateur. Une petite machine virtuelle Linux démarre dans la page et y exécute Rails. Il n’y a aucun serveur Rails derrière. Vos modifications restent dans votre onglet et disparaissent au rechargement.
+
+Ouvrez une démonstration à la fois et gardez l’onglet visible pendant le chargement. La démo Posts s’affiche en 20 à 25 s environ sur un ordinateur. Les applications plus lourdes et les téléphones peuvent demander plus de temps.
+
+**Vous voulez la même chose pour votre application Rails ?** [La publier depuis GitHub Actions](../README.md#démarrer-en-5-minutes) · [Vérifier la compatibilité](compatibilite.md) · [Ce qu’est Railsbox](../README.md)
 
 ## Zealot
 
