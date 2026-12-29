@@ -1,6 +1,10 @@
 # Railsbox demo gallery
 
-Each link opens a separate sandbox hosted by pinfada. Open one at a time and allow a few moments for Linux and Rails to start.
+Each demo below is a real, unmodified Rails application running entirely in your browser tab. A small Linux virtual machine starts in the page and runs Rails there. There is no Rails server behind it. Your changes stay in your tab and disappear when you reload.
+
+Open one demo at a time and keep the tab visible while it loads. The Posts demo is on screen in about 20–25 s on a desktop browser. Larger apps and phones can take longer.
+
+**Want this for your own Rails app?** [Publish it from GitHub Actions](../README.en.md#get-started-in-5-minutes) · [Check compatibility](compatibilite.en.md) · [What Railsbox is](../README.en.md)
 
 ## Zealot
 
@@ -33,3 +37,9 @@ Create, edit and delete a post in your own Rails session.
 [![Railsbox · Posts](../tools/demo-app/demo/railsbox-preview.jpg)](https://pinfada.github.io/railsbox-demo/)
 
 **[Launch Railsbox · Posts](https://pinfada.github.io/railsbox-demo/)**
+
+The interface is in French: **Créer un billet** means “Create a post” and **Enregistrer** means “Save”.
+
+## Publish your own
+
+Railsbox builds your Rails app with GitHub Actions and serves it from GitHub Pages. SQLite and PostgreSQL are supported. [Get started](../README.en.md#get-started-in-5-minutes), or [check the limits first](compatibilite.en.md).
