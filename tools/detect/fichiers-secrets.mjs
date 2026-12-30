@@ -65,36 +65,62 @@ const GABARIT = /x{4,}|(?:your|votre)[-_ ]|example|placeholder/i;
 const EFFACES_DU_DISQUE = Object.freeze([".npmrc", ".yarnrc.yml", ".netrc"]);
 
 /**
+ * Les réglages de Bundler dont la valeur est un texte ; ceux qui valent un nombre
+ * ou un booléen sont trop courts pour un secret. `gem.push_key` n'est que le NOM
+ * d'une clé rangée ailleurs.
+ */
+const REGLAGE_BUNDLER =
+  /^(?:bin|cache_path|console|credential_store|default_cli_command|gemfile|lockfile|only|path|prune|shebang|simulate_version|ssl_ca_cert|ssl_client_cert|system_bindir|trust-policy|user_agent|version|with|without|gem\.(?:ci|github_username|linter|push_key|rubocop|test)|credential_store\..*)$/;
+
+/** Ce que valent `build.<gem>` et `local.<gem>` : des options (`CC=clang -O2`), un chemin. */
+const OPTION_OU_CHEMIN = /^(?:[-/~.]|\w:[\\/]|\w+=[^=]|[^:]*[\s\\/])/;
+
+/**
+ * Ce réglage de Bundler porte-t-il l'identifiant d'un registre ? Son nom est alors
+ * un HÔTE ou une adresse, « __ » valant un point et « ___ » un tiret :
+ * `BUNDLE_GEMS__FIXTURE__IO`. Bundler tient pour tel TOUT nom qu'il ne connaît
+ * pas. La liste fermée est donc celle de ses réglages, jamais celle des hôtes.
+ * @param {string} cle nom du réglage dans le fichier
+ * @param {string} valeur valeur lue
+ * @returns {boolean} vrai si la valeur est un identifiant
+ */
+function nommeUnRegistre(cle, valeur) {
+  const nom = cle
+    .replace(/^BUNDLE_/i, "")
+    .replaceAll("___", "-")
+    .replaceAll("__", ".")
+    .toLowerCase();
+  if (REGLAGE_BUNDLER.test(nom)) return false;
+  // Hors build.<gem> et local.<gem>, un nom à point ne peut être qu'un hôte. Pour
+  // les autres, une valeur qui a l'air d'une option ou d'un chemin lève le doute.
+  return /^(?!build\.|local\.).*[.:]/.test(nom) || !OPTION_OU_CHEMIN.test(valeur);
+}
+
+/**
  * Où chaque gestionnaire de paquets range les identifiants de ses registres : ce
- * qui sépare deux réglages, la forme d'un réglage (nom, valeur), et les noms qui
- * portent un identifiant.
- *
- * Bundler prend pour nom l'HÔTE du registre, « __ » valant un point :
- * `BUNDLE_GEMS__FIXTURE__IO`. Des réglages ordinaires s'écrivent pareil. Ceux qui
- * sont exclus ici sont ceux que Bundler lui-même affiche sans les masquer
- * (`Settings#is_string`).
+ * qui sépare deux réglages, la forme d'un réglage (nom, valeur), et ce qui en
+ * fait un identifiant.
  */
 const REGISTRES = Object.freeze({
   ".npmrc": {
     separateur: /[\r\n]/,
     reglage: /^(?:[^;#=]*:)?([^;#=:]+)=([^;]*)/,
-    identifiant: /^_(?:authToken|auth|password)$/,
+    identifie: (nom) => /^_(?:authToken|auth|password)$/.test(nom),
   },
   ".yarnrc.yml": {
     separateur: /[\r\n{},]/,
     reglage: /^\s*["']?([\w-]+)["']?\s*:\s(.*)/,
-    identifiant: /^npmAuth(?:Token|Ident)$/,
+    identifie: (nom) => /^npmAuth(?:Token|Ident)$/.test(nom),
   },
   ".netrc": {
     separateur: /\s(?=(?:machine|login|password)\s)/,
     reglage: /^\s*(\w+)\s+(.*)/,
-    identifiant: /^password$/,
+    identifie: (nom) => nom === "password",
   },
   ".bundle/config": {
     separateur: /[\r\n]/,
-    reglage: /^([^#]+?):\s(.*)/,
-    identifiant:
-      /^BUNDLE_(?!(?:BUILD|CREDENTIAL_STORE|LOCAL|MIRROR)__|GEM__(?:CI|GITHUB_USERNAME|LINTER|RUBOCOP|TEST)$).*(?:[^_]__[^_]|:\/\/)/,
+    reglage: /^\s*["']?([^#\s"']+)["']?\s*:\s(.*)/,
+    identifie: nommeUnRegistre,
   },
 });
 
@@ -158,22 +184,7 @@ function lireRegistre(nom, texte) {
   const litteral = texte.replace(RENVOI, (_, variable, repli = "") =>
     /\d/.test(repli) ? repli : `$${variable}`,
   );
-  return lireAffectations(litteral, separateur, reglage).map(([cle, valeur]) => [
-    cle,
-    partieSecrete(valeur),
-  ]);
-}
-
-/**
- * Isole le secret d'un identifiant de registre : le mot de passe de
- * « utilisateur:motdepasse », ou le jeton que GitHub et Gemfury placent à gauche.
- * @param {string} identifiant valeur lue
- * @returns {string} partie secrète ; une URL est rendue telle quelle
- */
-function partieSecrete(identifiant) {
-  if (identifiant.includes("://")) return identifiant;
-  const [, gauche, droite] = /^([^:]*):?(.*)/.exec(identifiant);
-  return droite === "" || droite === "x-oauth-basic" ? gauche : droite;
+  return lireAffectations(litteral, separateur, reglage);
 }
 
 /**
@@ -194,6 +205,25 @@ function precision(annonce, valeur, partage) {
 }
 
 /**
+ * Dit pourquoi un réglage de registre divulgue un identifiant. Une adresse n'en
+ * porte un que devant son « @ ». Un identifiant s'écrit « utilisateur:motdepasse »,
+ * ou se réduit à un jeton, que GitHub et Gemfury placent à gauche.
+ * @param {string} nom nom du fichier, clé de REGISTRES
+ * @param {string} variable nom du réglage
+ * @param {string} valeur valeur lue
+ * @returns {string|null} même réponse que `precision`
+ */
+function precisionRegistre(nom, variable, valeur) {
+  const adresse = /^[a-z][a-z0-9+.-]*:\/\/(?:([^\s/?#]*)@)?/i.exec(valeur);
+  const identifiant = adresse ? (adresse[1] ?? "") : valeur;
+  const [, gauche, droite] = /^([^:]*):?(.*)/.exec(identifiant);
+  const secret = /^(?:.{0,5}|x-oauth-basic)$/.test(droite) ? gauche : droite;
+  const annonce = adresse !== null || REGISTRES[nom].identifie(variable, valeur);
+  const raison = precision(annonce, secret, false);
+  return adresse && raison === "" ? "URL avec identifiant" : raison;
+}
+
+/**
  * Variables d'un fichier `.env*` ou d'un fichier de registre qui ressemblent à
  * des secrets.
  *
@@ -208,14 +238,12 @@ function precision(annonce, valeur, partage) {
 export function variablesSuspectes(nom, texte, { env = {}, assumePublic = [] } = {}) {
   /** @type {Set<string>} */
   const suspectes = new Set();
-  const registre = REGISTRES[nom];
-  const affectations = registre ? lireRegistre(nom, texte) : lireAffectations(texte);
+  const deRegistre = Object.hasOwn(REGISTRES, nom);
+  const affectations = deRegistre ? lireRegistre(nom, texte) : lireAffectations(texte);
   for (const [variable, valeur] of affectations) {
-    // Une adresse de registre n'est un identifiant que par son mot de passe.
-    const annonce = registre
-      ? registre.identifiant.test(variable) && !valeur.includes("://")
-      : secretNameHint(variable) !== null;
-    let raison = precision(annonce, valeur, FICHIER_PARTAGE.test(nom));
+    let raison = deRegistre
+      ? precisionRegistre(nom, variable, valeur)
+      : precision(secretNameHint(variable) !== null, valeur, FICHIER_PARTAGE.test(nom));
     if (raison === null) continue;
     if (assumePublic.includes(variable)) {
       if (!Object.hasOwn(env, variable) || env[variable] === valeur) continue;

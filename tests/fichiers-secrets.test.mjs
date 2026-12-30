@@ -336,7 +336,20 @@ test("les écritures d'un identifiant de registre sont toutes relues", () => {
     [".bundle/config", `BUNDLE_GEM__FURY__IO: "${secret}:"`],
     [".bundle/config", `BUNDLE_GITHUB__COM: "${secret}:x-oauth-basic"`],
     [".bundle/config", `BUNDLE_HTTPS://GEMS__FIXTURE__IO/: "app:${secret}"`],
+    [".bundle/config", `BUNDLE_GEMS__FIXTURE__IO: "-${secret}"`],
+    [".bundle/config", `BUNDLE_GEMS__FIXTURE__IO: "${secret}:x"`],
+    // Bundler tient TOUT nom pour un hôte possible : points tels quels, nom sans
+    // point, nom qui commence comme une famille de réglages.
+    [".bundle/config", `BUNDLE_GEMS.FIXTURE.IO: "app:${secret}"`],
+    [".bundle/config", `BUNDLE_GEMSERVER: "app:${secret}"`],
+    [".bundle/config", `BUNDLE_GEMSERVER: ${secret}==`],
+    [".bundle/config", `BUNDLE_BUILD__FIXTURE__IO: "app:${secret}"`],
+    [".bundle/config", `BUNDLE_LOCAL__SOCIETE: "app:${secret}"`],
+    [".bundle/config", `BUNDLE_MIRROR__FIXTURE__IO: "app:${secret}"`],
+    // Dans l'adresse d'un miroir, le jeton peut être seul, et l'hôte sans point.
     [".bundle/config", `BUNDLE_MIRROR__ALL: "https://app:${secret}@gems.fixture.io"`],
+    [".bundle/config", `BUNDLE_MIRROR__ALL: "https://${secret}@gems.fixture.io"`],
+    [".bundle/config", `BUNDLE_MIRROR__ALL: "http://app:${secret}@gemserver:9292"`],
   ]) {
     assert.equal(variablesSuspectes(nom, texte).length, 1, `${nom} : ${texte}`);
   }
@@ -358,7 +371,12 @@ test("un renvoi, un gabarit ou un réglage de registre n'est pas un identifiant"
     [".netrc", "machine npm.fixture.io\n  login <votre compte>\n  password <votre jeton>\n"],
     [".bundle/config", 'BUNDLE_WITHOUT: "development:test"\nBUNDLE_TRUST___POLICY: "HighSecurity"'],
     [".bundle/config", 'BUNDLE_BUILD__NOKOGIRI: "--use-system-libraries"'],
-    [".bundle/config", 'BUNDLE_LOCAL__RACK: "/home/app/rack"\nBUNDLE_GEM__TEST: "minitest"'],
+    [".bundle/config", 'BUNDLE_BUILD__HTTP_PARSER__RB: "--with-cflags=-Wno-error"'],
+    [".bundle/config", 'BUNDLE_BUILD__NIO4R: "CC=clang"\nBUNDLE_USER_AGENT: "ci-societe"'],
+    [".bundle/config", 'BUNDLE_LOCAL__RACK: "C:/gems/rack"\nBUNDLE_SSL_CA_CERT: "/etc/ssl/ca.pem"'],
+    // Le NOM d'une clé rangée ailleurs, que Bundler passe à `gem push --key`.
+    [".bundle/config", 'BUNDLE_GEM__PUSH_KEY: "rubygems"'],
+    [".bundle/config", 'BUNDLE_LOCAL__RACK: "/home/app/rack"\nBUNDLE_GEM.TEST: "minitest"'],
     [".bundle/config", 'BUNDLE_MIRROR__HTTPS://RUBYGEMS__ORG/: "https://gems.fixture.io"'],
     [".bundle/config", 'BUNDLE_RUBYGEMS__ORG: "https://gems.fixture.io"'],
     [".bundle/config", 'BUNDLE_GEMS__FIXTURE__IO: "username:password"'],
@@ -379,6 +397,19 @@ test("ni l'hôte d'un registre npm ni une adresse Bundler ne passent dans le rap
     ),
     ["BUNDLE_HTTPS://…"],
   );
+  assert.deepEqual(
+    variablesSuspectes(".bundle/config", 'BUNDLE_MIRROR__ALL: "https://n0t-a-real-one@fixture.io"'),
+    ["BUNDLE_MIRROR__ALL (URL avec identifiant)"],
+  );
+});
+
+test("un identifiant de registre assumé public dans env: vaut pour le fichier qui le répète", () => {
+  const nom = "BUNDLE_GEMS__FIXTURE__IO";
+  const texte = `${nom}: "app:n0t-a-real-one"`;
+  const relire = (valeur) =>
+    variablesSuspectes(".bundle/config", texte, { env: { [nom]: valeur }, assumePublic: [nom] });
+  assert.deepEqual(relire("app:n0t-a-real-one"), []);
+  assert.deepEqual(relire("app:factice"), [`${nom} (autre valeur que celle assumée dans env:)`]);
 });
 
 test("exclude:, .dockerignore et env_assume_public: valent pour les fichiers de registre", async () => {
