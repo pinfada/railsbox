@@ -107,9 +107,9 @@ dans cet ordre :
    ajouter le moindre en-tête**. Ajouter quoi que ce soit déclencherait un
    préflight CORS que GitHub Pages refuse en 405 — point de vigilance de
    l'[ADR 0001](decisions/0001-distribution-artefacts.md).
-2. **Est-ce cross-origin, ou sous `/disks/` ?** → laissé au navigateur, sauf les
-   fichiers extraits de l'application (`/disks/assets/`, `/disks/appstatic/`),
-   servis avec sa politique de sécurité.
+2. **Est-ce cross-origin, ou sous `/disks/` ?** → laissé au navigateur, sauf une
+   page, un cadre ou un worker de notre origine : comme tout ce qui s'exécute
+   hors de la coquille, il reçoit la politique de l'application.
 3. **Est-ce un asset fingerprinté ?** (`/depot/app/assets/…`) → servi
    statiquement depuis `/depot/disks/assets/…`, extrait de l'image par
    `tools/extract-assets.sh`. Ces fichiers **ne traversent jamais le pont** :

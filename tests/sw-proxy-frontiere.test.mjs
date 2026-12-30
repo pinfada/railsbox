@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { chargerWorker, configFactice, reponseFactice } from "./sw-proxy-harness.mjs";
+import { chargerWorker, configFactice, reponseFactice, urlMorceau } from "./sw-proxy-harness.mjs";
 
 const SCOPE = "http://localhost/";
 const COQUILLE = `${SCOPE}index.html`;
@@ -100,35 +100,66 @@ test("une adresse de l'application n'est jamais prise pour un morceau de disque"
 
 // --- Avec quelle politique une réponse revient --------------------------------
 
-test("un script extrait de l'application revient avec sa politique, à toutes ses adresses", async () => {
-  // Un worker tient sa politique de la réponse qui porte SON script, jamais de
-  // la page qui le lance : sans elle, il écrit où il veut. L'adresse brute de
-  // l'extraction sert le même fichier que l'adresse de l'application.
-  const { banc } = await worker(() => new Response("onmessage = () => {}"));
+const PAGE = { destination: "document", mode: "navigate" };
+const CADRE = { destination: "iframe", mode: "navigate" };
+const WORKER = { destination: "worker" };
+
+/** @param {Response | null} reponse */
+const politique = (reponse) => reponse?.headers.get("content-security-policy") ?? "aucune";
+
+test("tout document et tout worker hors coquille porte la politique de l'application", async () => {
+  // Ils la tiennent de la réponse qui les porte, jamais de qui les ouvre : une
+  // seule page sans politique, et l'application se sert de son réseau.
+  const { banc } = await worker(() => new Response("servi par l'hébergeur"));
   try {
-    for (const adresse of [
-      "app/assets/atelier-0a1b2c.js",
-      "disks/assets/atelier-0a1b2c.js",
-      "disks/appstatic/atelier.js",
-    ]) {
-      const reponse = await banc.requeter(`${SCOPE}${adresse}`);
-      const politique = reponse?.headers.get("content-security-policy") ?? "aucune";
-      assert.match(politique, /connect-src 'self'/, adresse);
+    for (const [cas, adresse, usage] of /** @type {const} */ ([
+      ["worker, sous /app/", "app/assets/atelier-0a1b2c.js", WORKER],
+      ["worker, adresse brute", "disks/assets/atelier-0a1b2c.js", WORKER],
+      ["worker, adresse encodée", "disks/%61ssets/atelier-0a1b2c.js", WORKER],
+      ["worker, dossier encodé", "%64isks/assets/atelier.js", { destination: "sharedworker" }],
+      ["worker, morceau de disque", "disks/essai-0-4194304.ext2.zst", WORKER],
+      ["cadre, script de la coquille", "main.js", CADRE],
+      ["cadre, page absente", "disks/nulle-part", CADRE],
+      ["cadre, formulaire envoyé", "main.js", { ...CADRE, method: "POST" }],
+      ["cadre, notre page d'erreur", "disks/assets/page.html", CADRE],
+      ["cadre, la coquille elle-même", "", CADRE],
+      ["fenêtre, hors coquille", "main.js", PAGE],
+    ])) {
+      const reponse = await banc.requeter(`${SCOPE}${adresse}`, usage);
+      assert.match(politique(reponse), /connect-src 'self'/, cas);
     }
   } finally {
     banc.fermer();
   }
 });
 
-test("une extraction illisible n'est pas rendue sans politique", async () => {
-  // Une redirection fait échouer la première lecture. Un repli qui la suivrait
-  // rendrait le fichier tel quel.
-  const { banc } = await worker(() => {
-    throw new TypeError("redirection refusée");
-  });
+test("un worker n'est jamais servi depuis le cache des artefacts", async () => {
+  // L'application partage notre origine, donc ce cache : elle peut y déposer son
+  // propre script, sans politique, sous le nom d'un morceau de disque.
+  const { banc } = await worker(() => reponseFactice({ headers: { "Cache-Control": "public" } }));
+  const passagesReseau = async (usage = {}) => {
+    const avant = banc.requetesReseau.length;
+    await banc.requeter(urlMorceau(SCOPE), usage);
+    await banc.viderDifferes();
+    return banc.requetesReseau.length - avant;
+  };
   try {
-    assert.equal((await banc.requeter(`${SCOPE}disks/assets/atelier-0a1b2c.js`)).status, 404);
-    assert.equal(banc.requetesReseau.length, 1);
+    assert.equal(await passagesReseau(), 1, "v86 télécharge le morceau");
+    assert.equal(await passagesReseau(), 0, "puis le relit dans le cache");
+    assert.equal(await passagesReseau(WORKER), 1, "un worker, lui, passe par le réseau");
+  } finally {
+    banc.fermer();
+  }
+});
+
+test("la coquille ouverte comme page garde sa propre politique", async () => {
+  // La nôtre lui interdirait la base mutualisée et WebAssembly.
+  const { banc } = await worker(() => new Response("<!doctype html>"));
+  try {
+    for (const adresse of ["", "index.html", "?fresh=1"]) {
+      const reponse = await banc.requeter(`${SCOPE}${adresse}`, PAGE);
+      assert.equal(politique(reponse), "aucune", adresse);
+    }
   } finally {
     banc.fermer();
   }

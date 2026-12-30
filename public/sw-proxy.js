@@ -91,6 +91,15 @@ const RAW_ASSET_PREFIX = `${BASE_PATH.replace(/\/+$/, "")}/disks/`;
 const STATIC_PUBLIC_PREFIXES = [STATIC_ASSETS_ROOT, ROOT_STATIC_ROOT].map(
   (path) => `${BASE_PATH.replace(/\/+$/, "")}${path}`,
 );
+// Un cadre et un worker ne sont jamais la coquille, quelle que soit l'adresse.
+const DESTINATIONS_HORS_COQUILLE = new Set([
+  "iframe",
+  "frame",
+  "object",
+  "embed",
+  "worker",
+  "sharedworker",
+]);
 const REQUEST_TIMEOUT_MS = 120_000;
 const PORT_RECOVERY_TIMEOUT_MS = 10_000;
 // PLAFOND quand la coquille est VIVANTE mais muette. v86 émule sur le fil
@@ -891,10 +900,14 @@ sw.addEventListener("fetch", (event) => {
       return;
     }
   }
-  // Un fichier extrait de l'application reste une réponse de l'application, même
-  // demandé à son adresse brute : un worker lancé d'ici échappait à sa politique.
-  if (sameOrigin && STATIC_PUBLIC_PREFIXES.some((prefix) => url.pathname.startsWith(prefix))) {
-    event.respondWith(serveRawExtraction(request, url));
+  // Les anciennes publications peuvent encore contenir des documents actifs
+  // dans les extractions. Leurs URL brutes ne doivent pas les servir.
+  if (
+    sameOrigin &&
+    STATIC_PUBLIC_PREFIXES.some((prefix) => url.pathname.startsWith(prefix)) &&
+    !isStaticResource(url.pathname)
+  ) {
+    event.respondWith(errorResponse(404, "Ressource statique indisponible"));
     return;
   }
   // Zone des artefacts, décidée par la FORME de la requête et non par son
@@ -903,14 +916,17 @@ sw.addEventListener("fetch", (event) => {
   // démonstration de référence, dont le dépôt d'artefacts est un autre Pages
   // de github.io. Un prédicat d'origine y laissait le cache vide, défaut
   // invisible en local. Le verdict définitif reste rendu dans serveArtifact.
-  if (!inApp && isArtifactCandidate(request, url)) {
+  // Un document ou un worker n'est jamais un artefact : il lui faut la politique
+  // de l'application, et un script a pu déposer le sien dans ce cache.
+  const execute = sameOrigin && executeHorsCoquille(request);
+  if (!inApp && !execute && isArtifactCandidate(request, url)) {
     event.respondWith(serveArtifact(event));
     return;
   }
-  // Le reste du cross-origin et du dossier /disks/ (config, instantané) est
-  // laissé au navigateur : ni le proxy /app/* ni la ré-injection COOP/COEP n'ont
-  // rien à y faire.
-  if (!sameOrigin || url.pathname.startsWith(RAW_ASSET_PREFIX)) {
+  // Le reste du cross-origin et du dossier /disks/ (config, instantané,
+  // assets extraits hors serveStaticFirst) est laissé au navigateur : ni le
+  // proxy /app/* ni la ré-injection COOP/COEP n'ont rien à y faire.
+  if (!sameOrigin || (url.pathname.startsWith(RAW_ASSET_PREFIX) && !execute)) {
     return;
   }
   const staticUrl = staticAssetPath(url.pathname, BASE_PATH);
@@ -931,10 +947,31 @@ sw.addEventListener("fetch", (event) => {
     event.respondWith(proxyToVm(event.request, url));
     return;
   }
-  if (event.request.method === "GET") {
+  if (event.request.method === "GET" || execute) {
     event.respondWith(withIsolationHeaders(event.request));
   }
 });
+
+/**
+ * Cette réponse s'exécutera-t-elle ailleurs que dans la coquille ?
+ *
+ * Un document et un worker tiennent leur politique de la réponse qui les porte,
+ * jamais de qui les ouvre. L'application pouvait donc afficher n'importe quelle
+ * page de l'hébergeur dans un cadre et se servir de son réseau, sans limite.
+ *
+ * On juge l'USAGE, pas l'adresse : l'hébergeur sert le même fichier sous
+ * « /disks/assets/… » et « /disks/%61ssets/… », et aucune liste ne les énumère.
+ * La coquille n'est exemptée qu'ouverte comme page : elle a sa propre politique.
+ * @param {Request} request requête de notre origine
+ * @returns {boolean}
+ */
+function executeHorsCoquille(request) {
+  if (DESTINATIONS_HORS_COQUILLE.has(request.destination)) return true;
+  return (
+    request.mode === "navigate" &&
+    !isShellClient(request.url, { origin: sw.location.origin, basePath: BASE_PATH })
+  );
+}
 
 /** @param {Request} request */
 function refuserRequeteApplication(request) {
@@ -1015,56 +1052,31 @@ async function serveRootStatic(request, url) {
  * @param {string} staticUrl
  */
 async function serveStaticFirst(request, url, staticUrl) {
-  const extraction = await fetchExtraction(request, staticUrl);
-  if (extraction) return extraction;
-  if (url.pathname === APP_PREFIX || url.pathname.startsWith(`${APP_PREFIX}/`)) {
-    return proxyToVm(request, url);
-  }
-  return withIsolationHeaders(request);
-}
-
-/**
- * Sert un fichier extrait demandé à son adresse brute. Aucun repli : sans la
- * politique de l'application, il n'est pas servi. Les anciennes publications
- * peuvent encore contenir des documents actifs, qui ne le sont jamais ici.
- * @param {Request} request
- * @param {URL} url
- */
-async function serveRawExtraction(request, url) {
-  const extraction = isStaticResource(url.pathname)
-    ? await fetchExtraction(request, url.pathname)
-    : null;
-  return extraction ?? errorResponse(404, "Ressource statique indisponible");
-}
-
-/**
- * Lit un fichier extrait et lui donne les en-têtes d'une réponse de
- * l'application.
- * @param {Request} request
- * @param {string} staticUrl
- * @returns {Promise<Response | null>} null s'il n'a pas été extrait
- */
-async function fetchExtraction(request, staticUrl) {
   try {
     const response = await fetch(staticUrl, {
       credentials: request.credentials,
       redirect: "error",
     });
-    if (!response.ok) return null;
-    const headers = new Headers(response.headers);
-    headers.set("Cross-Origin-Embedder-Policy", "require-corp");
-    headers.set("Cross-Origin-Resource-Policy", "same-origin");
-    headers.set("X-Content-Type-Options", "nosniff");
-    if (request.mode === "navigate")
-      headers.append(
-        "Content-Security-Policy",
-        "sandbox; default-src 'none'; frame-ancestors 'self'",
-      );
-    else poserPolitiqueApplication(headers);
-    return new Response(response.body, { status: 200, headers });
+    if (response.ok) {
+      const headers = new Headers(response.headers);
+      headers.set("Cross-Origin-Embedder-Policy", "require-corp");
+      headers.set("Cross-Origin-Resource-Policy", "same-origin");
+      headers.set("X-Content-Type-Options", "nosniff");
+      if (request.mode === "navigate")
+        headers.append(
+          "Content-Security-Policy",
+          "sandbox; default-src 'none'; frame-ancestors 'self'",
+        );
+      else poserPolitiqueApplication(headers);
+      return new Response(response.body, { status: 200, headers });
+    }
   } catch {
-    return null; // serveur statique indisponible : l'appelant décide du repli
+    // serveur statique indisponible : le repli ci-dessous décide
   }
+  if (url.pathname === APP_PREFIX || url.pathname.startsWith(`${APP_PREFIX}/`)) {
+    return proxyToVm(request, url);
+  }
+  return withIsolationHeaders(request);
 }
 
 /** @param {Request} request */
@@ -1074,6 +1086,7 @@ async function withIsolationHeaders(request) {
   const headers = new Headers(response.headers);
   headers.set("Cross-Origin-Opener-Policy", "same-origin");
   headers.set("Cross-Origin-Embedder-Policy", "require-corp");
+  if (executeHorsCoquille(request)) poserPolitiqueApplication(headers);
   return new Response(response.body, {
     status: response.status,
     statusText: response.statusText,
@@ -1391,12 +1404,11 @@ async function persistCookies() {
  * @param {string} message
  */
 function errorResponse(status, message) {
-  return new Response(errorPage(status, message), {
-    status,
-    headers: {
-      "Content-Type": "text/html; charset=utf-8",
-      "Cross-Origin-Embedder-Policy": "require-corp",
-      "Cross-Origin-Resource-Policy": "same-origin",
-    },
+  const headers = new Headers({
+    "Content-Type": "text/html; charset=utf-8",
+    "Cross-Origin-Embedder-Policy": "require-corp",
+    "Cross-Origin-Resource-Policy": "same-origin",
   });
+  poserPolitiqueApplication(headers);
+  return new Response(errorPage(status, message), { status, headers });
 }

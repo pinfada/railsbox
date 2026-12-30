@@ -468,9 +468,9 @@ test("une coquille affichée dans un CADRE n'obtient aucun canal", async ({ page
   ]);
 });
 
-test("un worker de l'application ne peut pas écrire à un tiers", async ({ page }) => {
-  // Il n'hérite pas de la politique de la page qui le lance : il prend celle de
-  // la réponse qui porte son script. Le tiers accepte tout, si bien que seule
+test("ni un worker ni un cadre n'écrit à un tiers pour l'application", async ({ page }) => {
+  // Aucun des deux n'hérite de la politique de la page qui l'ouvre : il prend
+  // celle de la réponse qui le porte. Le tiers accepte tout, si bien que seule
   // notre politique peut l'arrêter.
   /** @type {string[]} */
   const recues = [];
@@ -504,10 +504,38 @@ test("un worker de l'application ne peut pas écrire à un tiers", async ({ page
       // Un seul réessai : sous charge, Chromium refuse parfois le script d'un
       // worker (ERR_BLOCKED_BY_RESPONSE) que la relecture accepte. Mesuré deux
       // fois sur 250, et déjà avant que ce script ne porte notre politique.
-      return lancer().catch(lancer);
+      const atelier = await lancer().catch(lancer);
+      // Une page de l'hébergeur, sans rapport avec l'application : son `fetch`
+      // obéit à SA politique, pas à celle du script qui l'appelle.
+      const emprunter = async (page) => {
+        const emprunte = cadre.contentDocument.createElement("iframe");
+        emprunte.src = page;
+        cadre.contentDocument.body.append(emprunte);
+        await new Promise((resoudre) => emprunte.addEventListener("load", resoudre));
+        return emprunte.contentWindow.fetch(adresse).then(
+          (reponse) => reponse.status,
+          () => "refusé",
+        );
+      };
+      return {
+        atelier,
+        fichier: await emprunter("/main.js"),
+        absente: await emprunter("/disks/nulle-part"),
+      };
     }, `http://localhost:${port}/fuite?secret=1`);
-    expect(verdict, "il joint Rails, pas le tiers").toEqual({ maison: 200, tiers: "refusé" });
+    expect(verdict, "Rails répond, le tiers est refusé").toEqual({
+      atelier: { maison: 200, tiers: "refusé" },
+      fichier: "refusé",
+      absente: "refusé",
+    });
     expect(recues, "et rien n'est parti").toEqual([]);
+    // Témoin : la coquille ouverte comme page garde la sienne, qui autorise
+    // WebAssembly. Celle de l'application l'interdit, et v86 ne démarrerait plus.
+    const wasm = await page.evaluate(() => {
+      const vue = /** @type {any} */ (globalThis);
+      return Boolean(new vue.WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0])));
+    });
+    expect(wasm, "la coquille n'est pas bridée").toBe(true);
   } finally {
     tiers.close();
   }

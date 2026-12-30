@@ -288,12 +288,19 @@ export async function chargerWorker({
      * Dispatche une requête. Rend la promesse passée à `respondWith`, ou null
      * si le worker a laissé la requête au navigateur.
      * @param {string} url
+     * @param {{ method?: string, destination?: string, mode?: string }} [usage]
+     *   ce que le navigateur dit de la requête : `new Request` ne laisse fixer ni
+     *   `destination` ni le mode `navigate`
      * @returns {Promise<any> | null}
      */
-    requeter(url) {
+    requeter(url, { method = "GET", ...usage } = {}) {
       let rendue = null;
+      const request = new Request(url, { method });
+      for (const [nom, value] of Object.entries(usage)) {
+        Object.defineProperty(request, nom, { value });
+      }
       dispatcher("fetch", {
-        request: new Request(url),
+        request,
         respondWith: (promesse) => {
           rendue = promesse;
         },
