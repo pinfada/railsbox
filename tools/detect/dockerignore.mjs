@@ -11,6 +11,18 @@
 // dans le doute, le fichier est réputé LIVRÉ. Un refus à tort se lève d'une
 // ligne ; un secret publié ne se reprend pas.
 
+import { lstatSync, readlinkSync } from "node:fs";
+import { join, sep } from "node:path";
+
+/** Plafond de BuildKit : au-delà, il n'applique plus aucune règle. */
+const LIENS_MAX = 255;
+
+/**
+ * Chemins que BuildKit demande sans les trouver : il les prend pour des motifs.
+ * Relevé avec de vrais builds, un par caractère ASCII et par place dans le nom.
+ */
+const INTROUVABLE = /[\\[]|^[!\s\u0085]|[\s\u0085]$/;
+
 /** Ce qu'un segment de motif peut porter sans que cette relecture l'interprète. */
 const ILLISIBLE = /[?[\]\\]|^\.\.$|\*\*./;
 
@@ -84,4 +96,72 @@ export function ecarteParDockerignore(source, chemin) {
     if (illisible ? negation : cheminCorrespond(motif, segments)) ecarte = !negation;
   }
   return ecarte;
+}
+
+/** Ce que credentials-jetables.mjs retire ou réécrit avant que BuildKit ne lise. */
+const REMPLACE_AVANT_LECTURE = /\.(?:key|yml\.enc)$/;
+
+/**
+ * Applique la cible d'un lien au dossier qui le contient. « / » est la racine du
+ * contexte, et « .. » ne remonte pas plus haut.
+ *
+ * Remonter depuis un lien ou un fichier (`alias/../regles`) est tenu pour
+ * illisible : BuildKit résout ce chemin deux fois, pour choisir les fichiers à
+ * envoyer puis pour les lire, et n'arrive pas toujours au même endroit.
+ * @param {string} racine racine du contexte
+ * @param {readonly string[]} dossier segments du dossier, sans aucun lien
+ * @param {string} cible cible du lien, séparateur `/`
+ * @returns {string[]|null} segments du chemin désigné, ou `null` s'il est illisible
+ */
+function appliquerCible(racine, dossier, cible) {
+  const chemin = cible.startsWith("/") ? [] : [...dossier];
+  for (const segment of cible.split("/")) {
+    if (segment === "" || segment === ".") continue;
+    if (segment !== "..") {
+      chemin.push(segment);
+      continue;
+    }
+    for (let rang = 1; rang <= chemin.length; rang += 1) {
+      const etat = lstatSync(join(racine, ...chemin.slice(0, rang)), { throwIfNoEntry: false });
+      if (!etat) break; // absent : rien ne peut détourner la remontée
+      if (!etat.isDirectory()) return null;
+    }
+    chemin.pop();
+  }
+  return chemin;
+}
+
+/**
+ * Le fichier dont BuildKit applique les règles sous le nom `.dockerignore`.
+ *
+ * Quand c'est un lien symbolique, BuildKit le résout DANS le contexte, une copie
+ * de l'application, et n'en sort jamais. Le système, lui, le suit jusqu'à un
+ * fichier que BuildKit ne verra pas. Dans le doute, aucune règle ne s'applique.
+ * @param {string} racine racine de l'application ou du contexte de construction
+ * @param {(chemin: string) => boolean} [estExclu] ce que le contexte n'emporte pas
+ * @returns {string|null} chemin relatif sans aucun lien, ou `null` si aucune règle ne s'applique
+ */
+export function cheminDuDockerignore(racine, estExclu = () => false) {
+  /** @type {string[]|null} */
+  let segments = [".dockerignore"];
+  for (let liens = 0; segments !== null && liens <= LIENS_MAX; liens += 1) {
+    const chemin = segments.join("/");
+    if (INTROUVABLE.test(chemin) || REMPLACE_AVANT_LECTURE.test(chemin)) return null;
+    let rang = 0;
+    let etat;
+    do {
+      rang += 1;
+      const atteint = segments.slice(0, rang);
+      if (estExclu(atteint.join("/"))) return null;
+      etat = lstatSync(join(racine, ...atteint), { throwIfNoEntry: false });
+    } while (rang < segments.length && etat?.isDirectory());
+    if (!etat?.isSymbolicLink()) {
+      return rang === segments.length && etat?.isFile() ? chemin : null;
+    }
+    // `sep` : l'antislash ne sépare que sous Windows ; ailleurs, il fait partie du nom.
+    const cible = readlinkSync(join(racine, ...segments.slice(0, rang))).replaceAll(sep, "/");
+    const suite = segments.slice(rang);
+    segments = appliquerCible(racine, segments.slice(0, rang - 1), cible)?.concat(suite) ?? null;
+  }
+  return null;
 }

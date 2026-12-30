@@ -23,7 +23,7 @@ import { readdirSync, realpathSync, statSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { join, sep } from "node:path";
 import { readOptionalFile } from "./detect.mjs";
-import { ecarteParDockerignore } from "./dockerignore.mjs";
+import { cheminDuDockerignore, ecarteParDockerignore } from "./dockerignore.mjs";
 import { looksLikeSecretValue, motDePasseDansUrl, secretNameHint } from "./env-secrets.mjs";
 import { SEVERITY, createFinding } from "./findings.mjs";
 
@@ -297,9 +297,8 @@ export async function fichiersSecretsFindings(
   const assumePublic = manifest.envAssumePublic ?? [];
   const estExclu = (chemin) =>
     exclus.some((exclu) => chemin === exclu || chemin.startsWith(`${exclu}/`));
-  const dockerignore = estExclu(".dockerignore")
-    ? null
-    : await readOptionalFile(join(appDir, ".dockerignore"));
+  const regles = cheminDuDockerignore(appDir, estExclu);
+  const dockerignore = regles === null ? null : await readOptionalFile(join(appDir, regles));
   const estLivre = (chemin) => !estExclu(chemin) && !ecarteParDockerignore(dockerignore, chemin);
   /** @type {Finding[]} */
   const findings = [];

@@ -69,7 +69,8 @@ Most of the time nothing is missing afterwards, since `dotenv` only lives in the
 with a dummy value, in `env:`. Three details:
 
 - a file your `.dockerignore` already drops — `/.env*`, which Rails has generated
-  since 7.1 — is not read;
+  since 7.1 — is not read. A `.dockerignore` symlinked to a file outside the
+  application does not help: BuildKit never reads that file;
 - in `.env.example`, `.env.development` and `.env.test`, which are meant to be
   committed, only a real token is refused;
 - `env_assume_public:` covers these variables too, unless `env:` declares the same
@@ -130,7 +131,9 @@ applications.
   they stay untouched.
 
 A `.dockerignore` supplied by your application is **kept and applied** by
-BuildKit, on top of this filtering.
+BuildKit, on top of this filtering. If it is a symbolic link, BuildKit resolves
+it inside the application, never outside: it does not read a rules file kept out of
+the repository.
 
 The `exclude:` key **adds** your own paths — a demo media folder, a heavy
 fixture set. Like `assets.output`, it accepts only paths **relative** to the

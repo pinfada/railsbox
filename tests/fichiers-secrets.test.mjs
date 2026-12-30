@@ -170,6 +170,84 @@ test("ce que la construction n'embarque pas n'est pas reproché", async () => {
   );
 });
 
+// Ce que BuildKit applique d'un `.dockerignore` en lien symbolique, relevé avec de
+// vrais `docker build` : il résout le lien DANS le contexte, une copie de
+// l'application. Le chemin réel sur cette machine ne dit donc rien.
+for (const [cas, cible, manifest, applique] of /** @type {const} */ ([
+  ["relatif vers l'extérieur", "../partage/regles", {}, false],
+  ["absolu vers l'extérieur", "@/partage/regles", {}, false],
+  ["absolu, par son chemin sur cette machine", "@/app/docker/regles", {}, false],
+  ["qui sort de l'application et y revient", "../app/docker/regles", {}, false],
+  ["vers un lien qui sort", "docker/lien", {}, false],
+  ["à travers un dossier qui sort", "dehors/regles", {}, false],
+  ["vers un fichier absent", "docker/absent", {}, false],
+  ["vers un dossier", "docker", {}, false],
+  ["à travers un fichier ordinaire", "regles/docker", {}, false],
+  ["qui tourne en rond", ".dockerignore", {}, false],
+  ["vers un fichier exclu du contexte", "docker/regles", { excludePaths: ["docker"] }, false],
+  ["vers une clé que la construction retire", "config/credentials/staging.key", {}, false],
+  ["vers un fichier que la construction réécrit", "config/credentials.yml.enc", {}, false],
+  // Ces trois-là, BuildKit les applique parfois : dans le doute, le .env est livré.
+  ["qui remonte depuis un dossier en lien", "alias/../regles", {}, false],
+  ["qui remonte par un dossier en lien jusqu'aux règles", "alias/../docker/regles", {}, false],
+  ["qui remonte depuis un fichier jusqu'aux règles", "regles/../docker/regles", {}, false],
+  ["qui finit en remontant", "docker/regles/x/..", {}, false],
+  ["qui finit en remontant, point compris", "docker/regles/x/.././", {}, false],
+  ["qui finit par une barre", "docker/regles/", {}, true],
+  ["qui remonte depuis un dossier absent", "absent/x/../../docker/regles", {}, true],
+  ["dont la cible porte un antislash", "docker\\regles", {}, false],
+  ["vers un nom à crochet", "[regles]", {}, false],
+  ["vers un nom qui commence par « ! »", "!regles", {}, false],
+  ["vers un nom qui finit par une espace", "regles ", {}, false],
+  ["vers un nom à espace et astérisque", "mes regles*", {}, true],
+  ["au bout de 255 liens", "relais/254", {}, true],
+  ["au-delà de ce que BuildKit suit", "relais/255", {}, false],
+  ["qui reste dans l'application", "docker/regles", {}, true],
+  ["vers un lien qui reste dans l'application", "docker/relais", {}, true],
+  ["à travers un dossier en lien", "alias/regles", {}, true],
+  ["absolu, depuis la racine du contexte", "/docker/regles", {}, true],
+  ["qui bute sur la racine du contexte", "../docker/regles", {}, true],
+  [
+    "qui ne fait que nommer un dossier exclu",
+    "autre/../docker/regles",
+    { excludePaths: ["autre"] },
+    true,
+  ],
+])) {
+  test(`un .dockerignore en lien ${cas} ${applique ? "écarte" : "n'écarte pas"} le .env`, async () => {
+    const parent = await application({
+      "partage/regles": "/.env*\n",
+      "app/regles": "# rien\n",
+      "app/autre/rien": "",
+      "app/config/credentials/staging.key": "/.env*\n",
+      "app/config/credentials.yml.enc": "/.env*\n",
+      "app/docker\\regles": "/.env*\n",
+      "app/[regles]": "/.env*\n",
+      "app/!regles": "/.env*\n",
+      "app/regles ": "/.env*\n",
+      "app/mes regles*": "/.env*\n",
+      "app/relais/0": "/.env*\n",
+      "app/docker/regles": "/.env*\n",
+      "app/docker/sous/regles": "/.env*\n",
+      "app/.env": "API_TOKEN=n0t-a-real-one\n",
+    });
+    const racine = join(parent, "app");
+    await symlink("../../partage/regles", join(racine, "docker/lien"));
+    await symlink("../docker/./regles", join(racine, "docker/relais"));
+    await symlink("docker/sous", join(racine, "alias"));
+    for (let rang = 1; rang <= 255; rang += 1) {
+      await symlink(String(rang - 1), join(racine, "relais", String(rang)));
+    }
+    await symlink("../partage", join(racine, "dehors"));
+    await symlink(cible.replace("@", parent), join(racine, ".dockerignore"));
+    const findings = await fichiersSecretsFindings(racine, manifest);
+    assert.deepEqual(
+      findings.map(({ code }) => code).filter((code) => code !== "credentials-cle-ecartee"),
+      applique ? [] : ["fichier-env-secret"],
+    );
+  });
+}
+
 test("un dossier .env (environnement virtuel Python) est ignoré", async () => {
   const racine = await application({ ".env/bin/activate": "export API_TOKEN=n0t-a-real-one\n" });
   assert.deepEqual(await fichiersSecretsFindings(racine, {}), []);
