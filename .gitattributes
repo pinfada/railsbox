@@ -23,6 +23,8 @@
 *.env           text eol=lf
 Dockerfile      text eol=lf
 *.Dockerfile    text eol=lf
+# Lu par `sha256sum -c`, pour qui `\r` ferait partie du nom de l'archive.
+ruby-sha256.txt text eol=lf
 
 # Les exécutables sans extension : `bin/rails` d'une application porte un
 # shebang, et un `\r` y produit « bad interpreter ».
