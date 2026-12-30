@@ -62,10 +62,10 @@ const MAX_REPAIR_RETRIES = 2;
 // filtre sur l'ÉMETTEUR ne le distingue de nous. Il ne peut pas, en revanche,
 // obtenir ce port. C'est un durcissement, pas une isolation : ce qu'il ne
 // garantit pas est écrit dans SECURITY.md (« Le canal privé »).
+//
+// Il n'est posé qu'une fois CONFIRMÉ par le worker. Un canal proposé n'est pas
+// un canal adopté : le worker peut le refuser (nonce périmé, tour déjà clos).
 let canalCommande = null;
-// Le canal a-t-il été CONFIRMÉ par le worker ? Un canal proposé n'est pas un
-// canal adopté : le worker peut le refuser (nonce périmé, tour déjà clos).
-let canalConfirme = false;
 // Commandes émises avant que le canal ne soit confirmé. Sans cette file, une
 // configuration d'artefacts déclarée trop tôt était perdue, et le worker
 // l'attendait sans jamais la redemander.
@@ -273,7 +273,7 @@ function posterAuControleur(message, transfer = []) {
  * @returns {boolean} vrai si le message est parti tout de suite
  */
 function commander(message, transfer = []) {
-  if (canalCommande && canalConfirme) {
+  if (canalCommande) {
     APPLIQUER(POSTER_SUR_PORT, canalCommande, [message, transfer]);
     return true;
   }
@@ -300,9 +300,11 @@ function demanderCanal() {
 function repondreAuTour(nonce) {
   if (!controleurSW()) return;
   signalerFalsification();
-  const { port1, port2 } = creerCanalPrive((event) => onCanalMessage(event));
-  canalCommande = port1;
-  canalConfirme = false;
+  // Le canal en service n'est PAS remplacé ici. Au démarrage, deux demandes
+  // peuvent se croiser et ouvrir deux tours : le worker adopte la première
+  // réponse et refuse la seconde. La coquille gardait la seconde, si bien que le
+  // pont vers la VM ne partait jamais et que l'application restait vide.
+  const { port1, port2 } = creerCanalPrive((event) => onCanalMessage(event, port1));
   posterAuControleur({ type: MESSAGE_ETABLIR_CANAL, nonce }, [port2]);
 }
 
@@ -321,11 +323,12 @@ function signalerFalsification() {
  * Messages reçus sur le canal privé : l'accusé de réception d'abord, les
  * demandes du worker ensuite.
  * @param {MessageEvent} event
+ * @param {MessagePort} port l'extrémité que nous gardons de ce canal
  */
-function onCanalMessage(event) {
+function onCanalMessage(event, port) {
   const donnees = donneesMessage(event);
   if (donnees?.type === MESSAGE_CANAL_OK) {
-    canalConfirme = true;
+    canalCommande = port;
     const differees = commandesEnAttente.splice(0);
     for (const message of differees) APPLIQUER(POSTER_SUR_PORT, canalCommande, [message, []]);
     return;

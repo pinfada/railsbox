@@ -48,6 +48,55 @@ test.describe("L'objet VM, vu depuis l'application", () => {
 });
 
 /**
+ * Fait ouvrir DEUX tours au worker pour une seule demande, comme au démarrage
+ * d'une page chargée : la coquille demande le canal à l'ouverture, puis en
+ * déclarant ses artefacts. Le worker n'accepte que la première réponse.
+ * @param {boolean} enRetard le second tour n'arrive qu'une fois le canal en service
+ */
+function doublerLeTour(enRetard) {
+  const vue = /** @type {any} */ (globalThis);
+  const { ServiceWorker, MessagePort, EventTarget, navigator } = vue;
+  const demander = ServiceWorker.prototype.postMessage;
+  ServiceWorker.prototype.postMessage = function (message, transfert) {
+    demander.call(this, message, transfert);
+    if (message.type === "coquille-canal-demande") demander.call(this, message, transfert);
+  };
+  if (!enRetard) return;
+
+  let livrerLeSecond = () => {};
+  const commander = MessagePort.prototype.postMessage;
+  MessagePort.prototype.postMessage = function (message, transfert) {
+    commander.call(this, message, transfert);
+    if (message.type === "artifact-config") livrerLeSecond();
+  };
+  const ecouter = EventTarget.prototype.addEventListener;
+  EventTarget.prototype.addEventListener = function (type, recevoir, options) {
+    let tours = 0;
+    const retenir = (evenement) => {
+      const second = evenement.data?.type === "coquille-canal-request" && ++tours === 2;
+      if (second) livrerLeSecond = () => recevoir(evenement);
+      else recevoir(evenement);
+    };
+    const canal = type === "message" && this === navigator.serviceWorker;
+    return ecouter.call(this, type, canal ? retenir : recevoir, options);
+  };
+}
+
+test.describe("Deux tours de canal au démarrage", () => {
+  for (const [cas, enRetard] of /** @type {const} */ ([
+    ["ouverts ensemble", false],
+    ["dont le second arrive en retard", true],
+  ])) {
+    test(`${cas} : l'application s'affiche quand même`, async ({ page }) => {
+      await servirCoquilleReelle(page.context());
+      await page.addInitScript(doublerLeTour, enRetard);
+      await page.goto("/");
+      await attendreApplication(page);
+    });
+  }
+});
+
+/**
  * Tout ce que le navigateur garde de cette origine, tel quel.
  * @param {import("@playwright/test").Page} page
  * @returns {Promise<{ local: string, instantanes: string[] }>}
