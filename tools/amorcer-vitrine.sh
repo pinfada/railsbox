@@ -681,7 +681,7 @@ jobs:
   sandbox:
     uses: pinfada/railsbox/.github/workflows/construire-sandbox.yml@main
     permissions:
-      contents: write
+      contents: read
     with:
       target-repo: $VITRINE
     secrets:

@@ -510,7 +510,7 @@ What you need to know to adapt it:
 | Input | Default | Purpose |
 | --- | --- | --- |
 | `app-path` | `.` | path to the Rails application inside the calling repository |
-| `name` | repository name | short sandbox name (sanitised in all cases) |
+| `name` | repository name; that of `target-repo` if the calling repository is private | short sandbox name (sanitised in all cases) — **published with it** |
 | `base` | `3.3-r2` | railsbox base version (suits SQLite and PostgreSQL alike) — **this is what fixes the guest's Ruby**: `3.3-r2` ships 3.3.12 |
 | `seed` | (detected) | seed command, if you want to force one |
 | `publish` | `true` | publish to `gh-pages`, or build only |

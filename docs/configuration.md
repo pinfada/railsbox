@@ -564,7 +564,7 @@ Ce qu'il faut savoir pour l'adapter :
 | Entrée | Défaut | Rôle |
 | --- | --- | --- |
 | `app-path` | `.` | chemin de l'application Rails dans le dépôt appelant |
-| `name` | nom du dépôt | nom court de la sandbox (assaini dans tous les cas) |
+| `name` | nom du dépôt ; celui de `target-repo` si le dépôt appelant est privé | nom court de la sandbox (assaini dans tous les cas) — **publié avec elle** |
 | `base` | `3.3-r2` | version de la base railsbox (convient à SQLite comme à PostgreSQL) — **c'est elle qui fixe le Ruby du guest** : `3.3-r2` fournit 3.3.12 |
 | `seed` | (détectée) | commande de seed, si vous voulez la forcer |
 | `publish` | `true` | publier sur `gh-pages`, ou construire seulement |

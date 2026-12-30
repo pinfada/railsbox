@@ -83,7 +83,7 @@ jobs:
   sandbox:
     uses: pinfada/railsbox/.github/workflows/construire-sandbox.yml@main
     permissions:
-      contents: write
+      contents: read
     with:
       target-repo: <account>/<showcase-repo>
     secrets:
@@ -93,7 +93,15 @@ jobs:
 `target-repo` says where to publish, `publish-key` is the write key the script
 installed: the workflow token is only valid for the current repository, it
 cannot write anywhere else. Without that secret, the build stops when it comes
-time to publish. The demo will be served at
+time to publish. That key does the writing, and only on the showcase: the token
+only needs to **read** your repository. If your workflow still says
+`contents: write`, change it to `contents: read`.
+
+The showcase does not name your source repository while it is private, and the
+sandbox takes the showcase's name by default; if you set the `name:` input, it is
+published as is.
+
+The demo will be served at
 `https://<account>.github.io/<showcase-repo>/`, and that is the URL your badge
 points to.
 

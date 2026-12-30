@@ -32,7 +32,9 @@ on:
         type: string
         default: "."
       name:
-        description: "Nom court de la sandbox (défaut : nom du dépôt)"
+        description: >-
+          Nom court de la sandbox, publié avec elle (défaut : nom du dépôt ;
+          nom de target-repo quand le dépôt appelant est privé)
         type: string
         default: ""
       base:
@@ -162,6 +164,9 @@ jobs:
           if [ -z "$prive" ]; then
             prive="$(gh api "repos/${GITHUB_REPOSITORY}" --jq '.private' 2>/dev/null || true)"
           fi
+          # Une vitrine ne nomme sa source que si celle-ci est publique, et
+          # seul un « false » franc l'atteste : l'inconnu reste tu.
+          [ "$prive" != "false" ] || echo "SB_SOURCE_PUBLIQUE=true" >> "$GITHUB_ENV"
           [ "$prive" = "true" ] || exit 0
 
           echo "::warning title=Contenu de la sandbox::Même si le dépôt reste privé, chaque visiteur peut lire le code Rails, les données et la mémoire embarqués. Ne publiez que du contenu diffusable."
@@ -217,7 +222,16 @@ jobs:
         id: parametres
         run: |
           nom="$IN_NOM"
-          [ -n "$nom" ] || nom="${GITHUB_REPOSITORY##*/}"
+          if [ -z "$nom" ]; then
+            # Le nom est PUBLIÉ : titre du README, message de commit, noms de
+            # fichiers. Sur une vitrine, celui d'un dépôt source privé n'a pas
+            # à y paraître : la vitrine donne alors le sien.
+            nom="$GITHUB_REPOSITORY"
+            if [ -n "$IN_TARGET_REPO" ] && [ "${SB_SOURCE_PUBLIQUE:-}" != true ]; then
+              nom="$IN_TARGET_REPO"
+            fi
+            nom="${nom##*/}"
+          fi
           # Assaini dans TOUS les cas : le nom finit dans des chemins, des
           # messages de commit et le résumé — jamais tel que fourni.
           nom="$(printf '%s' "$nom" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9_-' '-')"
@@ -447,17 +461,21 @@ jobs:
             # sans explication, alors que c'est la page que le mainteneur
             # partage. « .nojekyll » étant posé, Pages n'en fait pas une page :
             # index.html reste ce que sert la racine du site.
+            #
+            # Le dépôt source n'est nommé que s'il est public. Nommer celui d'un
+            # dépôt privé révélerait à tous ce que la vitrine sert à taire.
+            provenance=(--source-publiee)
             if [ -n "$IN_TARGET_REPO" ]; then
-              propre_a_la_source=""
-            else
-              propre_a_la_source="--source-publiee"
+              provenance=()
+              if [ "${SB_SOURCE_PUBLIQUE:-}" = true ]; then
+                provenance=(--depot-source "$GITHUB_REPOSITORY")
+              fi
             fi
             node tools/build-v86-image/ecrire-readme-vitrine.mjs \
               publication/README.md \
               --nom "$SB_NOM" \
               --adresse "https://${proprietaire}.github.io/${cible##*/}/" \
-              --depot-source "$GITHUB_REPOSITORY" \
-              $propre_a_la_source
+              "${provenance[@]}"
             du -sh publication
             # Garde-fou POSITIF : les trois gros artefacts sont découpés, et
             # chacun laisse son inventaire. Un inventaire manquant signale une
