@@ -367,10 +367,11 @@ test("un renvoi, un gabarit ou un réglage de registre n'est pas un identifiant"
     // Courant dans les .yarnrc.yml publics : un mot en guise de repli.
     [".yarnrc.yml", 'npmAuthToken: "${NPM_TOKEN:-jeton-absent}"'],
     [".yarnrc.yml", 'npmAuthIdent: "utilisateur:${NPM_PASS}"'],
+    [".yarnrc.yml", 'npmAuthIdent: "utilisateur:${MDP}"'],
     [".yarnrc.yml", "npmAlwaysAuth: true\nyarnPath: .yarn/releases/yarn-4.9.1.cjs\n"],
     [".netrc", "machine npm.fixture.io login ${JETON} password x-oauth-basic"],
     [".netrc", "machine npm.fixture.io\n  login <votre compte>\n  password <votre jeton>\n"],
-    [".bundle/config", 'BUNDLE_WITHOUT: "development:test"\nBUNDLE_TRUST___POLICY: "HighSecurity"'],
+    [".bundle/config", 'BUNDLE_WITHOUT: "test:development"\nBUNDLE_TRUST___POLICY: "HighSecurity"'],
     [".bundle/config", 'BUNDLE_BUILD__NOKOGIRI: "--use-system-libraries"'],
     [".bundle/config", 'BUNDLE_BUILD__HTTP_PARSER__RB: "--with-cflags=-Wno-error"'],
     [".bundle/config", 'BUNDLE_BUILD__NIO4R: "CC=clang"\nBUNDLE_USER_AGENT: "ci-societe"'],
@@ -384,6 +385,7 @@ test("un renvoi, un gabarit ou un réglage de registre n'est pas un identifiant"
     [".bundle/config", 'BUNDLE_MIRROR__HTTPS://RUBYGEMS__ORG/: "https://gems.fixture.io"'],
     [".bundle/config", 'BUNDLE_RUBYGEMS__ORG: "https://gems.fixture.io"'],
     [".bundle/config", 'BUNDLE_GEMS__FIXTURE__IO: "username:password"'],
+    [".bundle/config", 'BUNDLE_MIRROR__ALL: "https://username:pass@gems.fixture.io"'],
   ]) {
     assert.deepEqual(variablesSuspectes(nom, texte), [], `${nom} : ${texte}`);
   }

@@ -212,7 +212,8 @@ function precision(annonce, valeur, partage) {
 /**
  * Dit pourquoi un réglage de registre divulgue un identifiant. Une adresse n'en
  * porte un que devant son « @ ». Un identifiant s'écrit « utilisateur:motdepasse »,
- * ou se réduit à un jeton, que GitHub et Gemfury placent à gauche.
+ * ou se réduit à un jeton, seul ou suivi d'un mot de passe de pure forme
+ * (« jeton: », « jeton:x », « jeton:x-oauth-basic »).
  * @param {string} nom nom du fichier, clé de REGISTRES
  * @param {string} variable nom du réglage
  * @param {string} valeur valeur lue
@@ -222,7 +223,7 @@ function precisionRegistre(nom, variable, valeur) {
   const adresse = /^[a-z][a-z0-9+.-]*:\/\/(?:([^\s/?#]*)@)?/i.exec(valeur);
   const identifiant = adresse ? (adresse[1] ?? "") : valeur;
   const [, gauche, droite] = /^([^:]*):?(.*)/.exec(identifiant);
-  const secret = /^(?:.{0,5}|x-oauth-basic)$/.test(droite) ? gauche : droite;
+  const secret = /^(?:.?|x-oauth-basic)$/.test(droite) ? gauche : droite;
   const annonce = adresse !== null || REGISTRES[nom].identifie(variable, valeur);
   const raison = precision(annonce, secret, false);
   return adresse && raison === "" ? "URL avec identifiant" : raison;
