@@ -376,7 +376,9 @@ for chemin in ${APP_EXCLUDES:-}; do
   fi
 done
 [ -z "$EXCLUS_ABSENTS" ] || echo "    (absents du dépôt : $EXCLUS_ABSENTS)"
-if [ -f "$APP_DIR/.dockerignore" ]; then
+if [ -L "$APP_DIR/.dockerignore" ]; then
+  echo "    .dockerignore est un lien symbolique : BuildKit ne l'applique que si ce lien, relatif, reste dans l'application."
+elif [ -f "$APP_DIR/.dockerignore" ]; then
   echo "    .dockerignore fourni par l'application : conservé, BuildKit l'applique en plus."
 fi
 

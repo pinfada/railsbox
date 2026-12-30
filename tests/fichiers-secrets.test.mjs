@@ -170,6 +170,41 @@ test("ce que la construction n'embarque pas n'est pas reproché", async () => {
   );
 });
 
+// Ce que BuildKit applique d'un `.dockerignore` en lien symbolique, relevé avec de
+// vrais `docker build` : il résout le lien DANS le contexte, une copie de
+// l'application. Le chemin réel sur cette machine ne dit donc rien.
+for (const [cas, cible, manifest, applique] of /** @type {const} */ ([
+  ["relatif vers l'extérieur", "../partage/regles", {}, false],
+  ["absolu vers l'extérieur", "@/partage/regles", {}, false],
+  ["absolu vers l'intérieur", "@/app/docker/regles", {}, false],
+  ["qui sort de l'application et y revient", "../app/docker/regles", {}, false],
+  ["vers un lien qui sort", "docker/lien", {}, false],
+  ["à travers un dossier qui sort", "dehors/regles", {}, false],
+  ["vers un fichier absent", "docker/absent", {}, false],
+  ["qui tourne en rond", ".dockerignore", {}, false],
+  ["vers un fichier exclu du contexte", "docker/regles", { excludePaths: ["docker"] }, false],
+  ["qui reste dans l'application", "docker/regles", {}, true],
+  ["vers un lien qui reste dans l'application", "docker/relais", {}, true],
+])) {
+  test(`un .dockerignore en lien ${cas} ${applique ? "écarte" : "n'écarte pas"} le .env`, async () => {
+    const parent = await application({
+      "partage/regles": "/.env*\n",
+      "app/docker/regles": "/.env*\n",
+      "app/.env": "API_TOKEN=n0t-a-real-one\n",
+    });
+    const racine = join(parent, "app");
+    await symlink("../../partage/regles", join(racine, "docker/lien"));
+    await symlink("../docker/./regles", join(racine, "docker/relais"));
+    await symlink("../partage", join(racine, "dehors"));
+    await symlink(cible.replace("@", parent), join(racine, ".dockerignore"));
+    const findings = await fichiersSecretsFindings(racine, manifest);
+    assert.deepEqual(
+      findings.map(({ code }) => code),
+      applique ? [] : ["fichier-env-secret"],
+    );
+  });
+}
+
 test("un dossier .env (environnement virtuel Python) est ignoré", async () => {
   const racine = await application({ ".env/bin/activate": "export API_TOKEN=n0t-a-real-one\n" });
   assert.deepEqual(await fichiersSecretsFindings(racine, {}), []);

@@ -19,9 +19,9 @@
 //     tranche.
 //
 // Ce module ne cite jamais une valeur : le rapport part dans des journaux de CI.
-import { readdirSync, realpathSync, statSync } from "node:fs";
+import { lstatSync, readdirSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { readdir } from "node:fs/promises";
-import { join, sep } from "node:path";
+import { isAbsolute, join, sep } from "node:path";
 import { readOptionalFile } from "./detect.mjs";
 import { ecarteParDockerignore } from "./dockerignore.mjs";
 import { looksLikeSecretValue, motDePasseDansUrl, secretNameHint } from "./env-secrets.mjs";
@@ -276,6 +276,45 @@ async function nomsFichiersEnv(appDir) {
   }
 }
 
+/** Au-delà, un lien est réputé tourner en rond. */
+const LIENS_MAX = 40;
+
+/**
+ * Lit le `.dockerignore` que BuildKit appliquera.
+ *
+ * Un lien symbolique y est suivi comme BuildKit le suit : DANS le contexte, une
+ * copie de l'application. Un lien absolu ou qui sort de l'application n'y mène
+ * nulle part, même s'il y revient (`../app/regles`) : BuildKit n'écarte alors
+ * rien. Le chemin réel sur cette machine ne suffirait pas à le voir.
+ * @param {string} appDir racine de l'application
+ * @param {(chemin: string) => boolean} estExclu ce que le contexte n'emporte pas
+ * @returns {Promise<string|null>} contenu, ou `null` si BuildKit n'en appliquera aucun
+ */
+async function lireDockerignore(appDir, estExclu) {
+  const reste = [".dockerignore"];
+  /** @type {string[]} */
+  const atteint = [];
+  let liens = 0;
+  while (reste.length > 0) {
+    const segment = reste.shift() ?? "";
+    if (segment === "" || segment === ".") continue;
+    if (segment === "..") {
+      if (atteint.pop() === undefined) return null;
+      continue;
+    }
+    atteint.push(segment);
+    const chemin = join(appDir, ...atteint);
+    if (estExclu(atteint.join("/"))) return null;
+    if (!lstatSync(chemin, { throwIfNoEntry: false })?.isSymbolicLink()) continue;
+    const cible = readlinkSync(chemin);
+    liens += 1;
+    if (isAbsolute(cible) || liens > LIENS_MAX) return null;
+    atteint.pop();
+    reste.unshift(...cible.split(sep));
+  }
+  return readOptionalFile(join(appDir, ...atteint));
+}
+
 /**
  * Diagnostics sur les fichiers de l'application qui publieraient un secret.
  *
@@ -297,9 +336,7 @@ export async function fichiersSecretsFindings(
   const assumePublic = manifest.envAssumePublic ?? [];
   const estExclu = (chemin) =>
     exclus.some((exclu) => chemin === exclu || chemin.startsWith(`${exclu}/`));
-  const dockerignore = estExclu(".dockerignore")
-    ? null
-    : await readOptionalFile(join(appDir, ".dockerignore"));
+  const dockerignore = await lireDockerignore(appDir, estExclu);
   const estLivre = (chemin) => !estExclu(chemin) && !ecarteParDockerignore(dockerignore, chemin);
   /** @type {Finding[]} */
   const findings = [];
