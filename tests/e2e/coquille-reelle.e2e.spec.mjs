@@ -674,7 +674,7 @@ test.describe("Une distribution privée ne garde ni les valeurs saisies ni les c
       });
       await servirCoquilleReelle(page.context(), { reponse: { headers: PRIVEE } });
       await page.goto("/");
-      await expect(journal(page)).toContainText("n'est pas à jour", { timeout: 28_000 });
+      await expect(journal(page)).toContainText("n'a pas confirmé", { timeout: 28_000 });
       await expect(page.locator("#app-frame")).not.toHaveAttribute("src", /app/);
       expect(await garde(page)).toEqual(RIEN);
     });
@@ -687,6 +687,46 @@ test.describe("Une distribution privée ne garde ni les valeurs saisies ni les c
       await perdreLaSession(page);
       await expect.poll(() => garde(page)).toEqual(RIEN);
       expect(await cookieEnvoye(page)).toBe(COOKIE);
+    });
+
+    test("session perdue, et il ne peut pas être remplacé : tout est effacé quand même", async ({
+      page,
+      context,
+    }) => {
+      await installerAncienWorker(page);
+      // Une lecture en cours le garde en vie : le navigateur n'active pas l'autre.
+      const autre = await context.newPage();
+      await autre.goto("/?coquille=nue");
+      const lente = "disks/lente-0-4096.ext2.zst";
+      /** @type {import("@playwright/test").Route[]} */
+      const enAttente = [];
+      await context.route(`**/${lente}`, (route) => void enAttente.push(route));
+      await autre.evaluate((cible) => {
+        void fetch(cible).catch(() => {});
+      }, lente);
+      await expect.poll(() => enAttente.length).toBe(1);
+
+      await visiter(page, PAGES);
+      await perdreLaSession(page);
+      const remplacant = () =>
+        page.evaluate(async () => {
+          const { serviceWorker } = /** @type {any} */ (globalThis).navigator;
+          return (await serviceWorker.getRegistration()).waiting !== null;
+        });
+      await expect.poll(remplacant, "témoin : l'ancien pilote toujours").toBe(true);
+      await expect.poll(() => garde(page)).toEqual(RIEN);
+
+      // Session rouverte, lectures finies : le nouveau prend la main et reçoit la
+      // session Rails.
+      await context.route("**/disks/coquille-reelle-0-*", (route) =>
+        route.fulfill({ status: 404 }),
+      );
+      await context.route("**/auth/etat", (route) => route.fulfill({ status: 200, body: "{}" }));
+      await enAttente[0].fulfill({ status: 404 });
+      await expect(journal(page)).toContainText("Session rétablie");
+      await expect.poll(remplacant).toBe(false);
+      await expect.poll(() => cookieEnvoye(page)).toBe(COOKIE);
+      expect(await garde(page)).toEqual(RIEN);
     });
   });
 

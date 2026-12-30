@@ -3,7 +3,7 @@
 
 import { createEnvironmentRegistry } from "./shared/env-detector.js";
 import { createEnvironmentDrawer, interdireConservation } from "./env-drawer.js";
-import { effacerBocal, ouvrirBocaux } from "./shared/bocal-durable.js";
+import { ouvrirBocaux, retirerBocal } from "./shared/bocal-durable.js";
 import { parseDocumentCookie, serializeCookies } from "./shared/cookie-jar.js";
 import {
   ROLE_PRINCIPAL,
@@ -375,6 +375,8 @@ let artifactConfig = null;
 let visitePrivee = null;
 /** Rappelée quand le worker confirme qu'il tient compte de {@link visitePrivee}. */
 let visiteConfirmee = () => {};
+/** @type {Promise<void>} */
+const confirmationVisite = new Promise((resolve) => (visiteConfirmee = resolve));
 let cookiesNonDeclaresSignales = false;
 let cookiesHorsRacineSignales = false;
 const MAX_LOG_LINES = 800;
@@ -941,9 +943,8 @@ async function bootSelectedEngine() {
   // Avant le refus ci-dessous : une session expirée ou révoquée doit emporter
   // ce qu'une visite antérieure aurait laissé sur ce poste.
   if (interditInstantane(configResponse.status, configResponse.headers)) {
-    const confirmee = workerAJour();
-    await Promise.all([neRienGarder([]), effacerCookiesDurables()]);
-    if (configResponse.ok) await confirmee;
+    await Promise.all([neRienGarder([]), retirerCookiesDurables()]);
+    if (configResponse.ok) await workerAJour();
   }
   if (!configResponse.ok) {
     throw new Error("v86-config.json introuvable — construisez d'abord la sandbox");
@@ -1004,8 +1005,8 @@ async function traiterSessionExpiree() {
   logLine("Session expirée : lecture de disque retenue, VM suspendue — rien n'est perdu.");
   // Un hébergeur a pu servir la configuration sans rien annoncer. Ce refus, lui,
   // prouve que la distribution est privée.
-  workerAJour().catch((error) => logLine(`[session] ${error.message}`));
   void neRienGarder(null);
+  workerAJour().catch((error) => logLine(`[session] ${error.message}`));
   try {
     await vmInstance?.pause?.();
   } catch (error) {
@@ -1045,33 +1046,39 @@ async function neRienGarder(bocal) {
  * Attend que le worker confirme la visite privée. Celui d'une version antérieure
  * ignore la consigne et continue d'écrire les cookies sur le poste : on le
  * remplace alors sans attendre que le navigateur y pense.
- * @returns {Promise<void>} rejetée si aucun worker à jour ne prend la main
+ *
+ * Une lecture retenue le garde en vie, parfois dix minutes. Cette page retire donc
+ * elle-même les cookies du poste, et les tient pour le worker qui le remplacera.
+ * @returns {Promise<void>} rejetée si aucun worker ne confirme à temps
  */
 async function workerAJour() {
-  /** @type {Promise<void>} */
-  const confirmation = new Promise((resolve) => (visiteConfirmee = resolve));
   const delai = (ms) => new Promise((resolve) => setTimeout(resolve, ms, "delai"));
-  if ((await Promise.race([confirmation, delai(DELAI_CONFIRMATION_MS)])) !== "delai") return;
+  if ((await Promise.race([confirmationVisite, delai(DELAI_CONFIRMATION_MS)])) !== "delai") return;
+  const cookies = await retirerCookiesDurables();
+  if (visitePrivee && Array.isArray(cookies)) visitePrivee.bocal ??= cookies;
   // Le nouveau worker n'a pas de canal : il n'en ouvre un que si on le lui demande.
+  // Écouté jusqu'au bout : il peut n'arriver qu'une fois la lecture libérée.
   navigator.serviceWorker.addEventListener("controllerchange", demanderCanal);
   const registration = await navigator.serviceWorker.getRegistration();
   registration?.update().catch(() => {}); // injoignable : le délai ci-dessous tranche
-  const issue = await Promise.race([confirmation, delai(DELAI_MISE_A_JOUR_MS)]);
-  navigator.serviceWorker.removeEventListener("controllerchange", demanderCanal);
-  if (issue === "delai") {
-    throw new Error(
-      "accès privé, et le Service Worker de cette page n'est pas à jour : rechargez la page",
-    );
-  }
+  if ((await Promise.race([confirmationVisite, delai(DELAI_MISE_A_JOUR_MS)])) !== "delai") return;
+  throw new Error(
+    "accès privé, et le Service Worker de cette page n'a pas confirmé qu'il ne garde rien : " +
+      "rechargez la page",
+  );
 }
 
-/** Voir shared/bocal-durable.js : le worker le fait aussi, s'il est à jour. */
-async function effacerCookiesDurables() {
+/**
+ * Voir shared/bocal-durable.js : le worker le fait aussi, s'il est à jour.
+ * @returns {Promise<unknown>} les cookies retirés, s'il y en avait
+ */
+async function retirerCookiesDurables() {
   try {
     const db = await ouvrirBocaux();
-    await effacerBocal(db, SHELL_PATH).finally(() => db.close());
+    return await retirerBocal(db, SHELL_PATH).finally(() => db.close());
   } catch (error) {
     logLine(`[session] cookies de l'application non effacés (${error.message})`);
+    return null;
   }
 }
 

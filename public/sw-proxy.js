@@ -65,7 +65,7 @@ import {
   mergeBrowserCookies,
   parseDocumentCookie,
 } from "./shared/cookie-jar.js";
-import { MAGASIN_BOCAUX, effacerBocal, ouvrirBocaux } from "./shared/bocal-durable.js";
+import { MAGASIN_BOCAUX, ouvrirBocaux, retirerBocal } from "./shared/bocal-durable.js";
 import { RESTAUREE, creerRetentionSession, estRefusDeSession } from "./shared/session-privee.js";
 
 // lib.webworker type `self` en WorkerGlobalScope générique : ce fichier est
@@ -1433,7 +1433,7 @@ async function adopterVisite(privee) {
   await ensureCookiesRestored();
   confierBocal();
   try {
-    await effacerBocal(await openCookieDb(), COOKIE_KEY);
+    await retirerBocal(await openCookieDb(), COOKIE_KEY);
   } catch (error) {
     warnOnce(
       "cookies-effacement",
