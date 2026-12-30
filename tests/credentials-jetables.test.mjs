@@ -331,17 +331,14 @@ test("un lien qui reste dans le contexte est suivi", async () => {
   assert.match(dechiffrerCommeRails(contenu, cle), /^secret_key_base: /m);
 });
 
-for (const cible of ["alias/../regles", "/regles"]) {
+for (const cible of ["docker/../regles", "../regles", "/regles"]) {
   test(`les négations vont au fichier que BuildKit applique (${cible})`, async () => {
-    // Le système suivrait « alias » avant de remonter, ou partirait de la racine
-    // de cette machine : la clé écrite resterait écartée du disque.
+    // Le système sortirait du contexte : la clé écrite resterait écartée du disque.
     const racine = await contexte({
       regles: "/config/master.key\n",
       "docker/regles": "# un autre fichier\n",
-      "docker/sous/rien": "",
       "config/application.rb": "",
     });
-    await symlink("docker/sous", join(racine, "alias"));
     await symlink(cible, join(racine, ".dockerignore"));
     assert.equal(substituerCredentials(racine).dockerignore, true);
     assert.match(await readFile(join(racine, "regles"), "utf8"), /^!config\/master\.key$/m);

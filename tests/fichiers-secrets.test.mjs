@@ -185,7 +185,21 @@ for (const [cas, cible, manifest, applique] of /** @type {const} */ ([
   ["à travers un fichier ordinaire", "regles/docker", {}, false],
   ["qui tourne en rond", ".dockerignore", {}, false],
   ["vers un fichier exclu du contexte", "docker/regles", { excludePaths: ["docker"] }, false],
+  // Ces trois-là, BuildKit les applique parfois : dans le doute, le .env est livré.
   ["qui remonte depuis un dossier en lien", "alias/../regles", {}, false],
+  ["qui remonte par un dossier en lien jusqu'aux règles", "alias/../docker/regles", {}, false],
+  ["qui remonte depuis un fichier jusqu'aux règles", "regles/../docker/regles", {}, false],
+  ["qui finit en remontant", "docker/regles/x/..", {}, false],
+  ["qui finit en remontant, point compris", "docker/regles/x/.././", {}, false],
+  ["qui finit par une barre", "docker/regles/", {}, true],
+  ["qui remonte depuis un dossier absent", "absent/x/../../docker/regles", {}, true],
+  ["dont la cible porte un antislash", "docker\\regles", {}, false],
+  ["vers un nom à crochet", "[regles]", {}, false],
+  ["vers un nom qui commence par « ! »", "!regles", {}, false],
+  ["vers un nom qui finit par une espace", "regles ", {}, false],
+  ["vers un nom à espace et astérisque", "mes regles*", {}, true],
+  ["au bout de 255 liens", "relais/254", {}, true],
+  ["au-delà de ce que BuildKit suit", "relais/255", {}, false],
   ["qui reste dans l'application", "docker/regles", {}, true],
   ["vers un lien qui reste dans l'application", "docker/relais", {}, true],
   ["à travers un dossier en lien", "alias/regles", {}, true],
@@ -203,6 +217,12 @@ for (const [cas, cible, manifest, applique] of /** @type {const} */ ([
       "partage/regles": "/.env*\n",
       "app/regles": "# rien\n",
       "app/autre/rien": "",
+      "app/docker\\regles": "/.env*\n",
+      "app/[regles]": "/.env*\n",
+      "app/!regles": "/.env*\n",
+      "app/regles ": "/.env*\n",
+      "app/mes regles*": "/.env*\n",
+      "app/relais/0": "/.env*\n",
       "app/docker/regles": "/.env*\n",
       "app/docker/sous/regles": "/.env*\n",
       "app/.env": "API_TOKEN=n0t-a-real-one\n",
@@ -211,6 +231,9 @@ for (const [cas, cible, manifest, applique] of /** @type {const} */ ([
     await symlink("../../partage/regles", join(racine, "docker/lien"));
     await symlink("../docker/./regles", join(racine, "docker/relais"));
     await symlink("docker/sous", join(racine, "alias"));
+    for (let rang = 1; rang <= 255; rang += 1) {
+      await symlink(String(rang - 1), join(racine, "relais", String(rang)));
+    }
     await symlink("../partage", join(racine, "dehors"));
     await symlink(cible.replace("@", parent), join(racine, ".dockerignore"));
     const findings = await fichiersSecretsFindings(racine, manifest);
