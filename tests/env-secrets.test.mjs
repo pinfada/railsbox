@@ -115,6 +115,54 @@ test("une valeur ordinaire ne déclenche rien", () => {
   assert.equal(looksLikeSecretValue("skateboard"), false);
 });
 
+// --- URL porteuses d'un mot de passe ---------------------------------------
+
+test("une URL qui porte le mot de passe d'un service réel est BLOQUANTE", () => {
+  // Trou d'origine : DATABASE_URL, REDIS_URL et CLOUDINARY_URL n'annoncent rien
+  // par leur nom et ne commencent par aucun préfixe de jeton. Un copier-coller
+  // depuis l'hébergeur passait donc, mot de passe compris.
+  for (const [nom, valeur] of [
+    ["DATABASE_URL", "postgres://app:n0t-a-real-one@db.fixture.io:5432/app"],
+    ["REDIS_URL", "rediss://:n0t-a-real-one@cache.fixture.io:6380/0"],
+    ["MONGO_URL", "mongodb+srv://app:n0t-a-real-one@cluster0.fixture.net/app"],
+    ["SMTP_URL", "smtp://app:p@ss@smtp.fixture.io:587"],
+    ["CLOUDINARY_URL", "cloudinary://123456789012345:n0t-a-real-one-either@demo"],
+  ]) {
+    const [finding, ...reste] = envSecretFindings({ env: { [nom]: valeur } });
+    assert.equal(reste.length, 0);
+    assert.equal(finding?.code, "env-secret-published", `${nom} devrait bloquer`);
+    assert.equal(finding.details.reason, "value");
+    assert.match(finding.message, /mot de passe/);
+    assert.doesNotMatch(finding.message, /fixture|n0t-a-real-one/, "la valeur n'est jamais citée");
+  }
+});
+
+test("une URL sans mot de passe réel passe sans un mot", () => {
+  for (const valeur of [
+    // La VM n'a pas de réseau : la boucle locale est SA base, pas la vôtre.
+    "postgresql://postgres:postgres@127.0.0.1:5432/demo_production?sslmode=disable",
+    "postgres://app:app@localhost/app",
+    "redis://:dev@[::1]:6379/0",
+    // Un nom sans point désigne un conteneur voisin, jamais un service joignable.
+    "postgres://app:app@db:5432/app",
+    // Domaines réservés (RFC 2606 et 6761) : aucun service n'y répond.
+    "https://user:pass@api.example.com/v1",
+    "https://user:pass@demo.test",
+    // Pas de mot de passe, ou un renvoi que rien n'interpole dans env:.
+    "https://o1.ingest.fixture.io/42",
+    "https://cle-publique@o1.ingest.fixture.io/42",
+    "https://fixture.io:443/chemin?contact=a@fixture.io",
+    "postgres://app:${DB_PASSWORD}@db.fixture.io/app",
+  ]) {
+    assert.deepEqual(codes({ SERVICE_URL: valeur }), [], valeur);
+  }
+});
+
+test("une URL dérogée passe comme n'importe quelle autre clé", () => {
+  const env = { DATABASE_URL: "postgres://app:n0t-a-real-one@db.fixture.io/app" };
+  assert.deepEqual(codes(env, ["DATABASE_URL"]), []);
+});
+
 // --- Dérogation nommée -----------------------------------------------------
 
 test("une clé dérogée passe, et elle seule", () => {

@@ -21,6 +21,10 @@ dans sa propre VM. En conséquence :
 - **N'embarquez jamais de vrais secrets de production** dans une image ou un
   instantané : clés Stripe réelles, identifiants OAuth, clés de chiffrement
   de données réelles, dumps de bases contenant des données personnelles.
+  railsbox **retire** les clés de credentials de l'application et **refuse** de
+  construire quand le bloc `env:` ou un `.env*` porte un secret reconnaissable.
+  C'est un filet, pas une garantie : un secret écrit dans le code, dans
+  `config/*.yml` ou dans les données de démonstration passe au travers.
 - Les secrets générés au build (`SECRET_KEY_BASE`, clés de chiffrement) sont
   des **valeurs jetables propres à la sandbox** : ils ne protègent rien et ne
   doivent être réutilisés nulle part.
@@ -53,6 +57,8 @@ dans sa propre VM. En conséquence :
 
 | Frontière | Défense |
 |---|---|
+| Fichiers de l'application → disque public | clés de credentials (`config/master.key`, `config/credentials/*.key`) retirées du contexte et remplacées par une paire jetable ; construction refusée si un `.env*` ou le bloc `env:` porte un secret reconnaissable ; chaque dérogation se nomme (`env_assume_public:`) |
+| Dépôt source privé → vitrine publique | le dépôt source n'est nommé ni dans le README publié ni dans le nom par défaut de la sandbox ; le jeton du workflow n'a besoin que de `contents: read`, la clé de déploiement n'écrivant que sur la vitrine |
 | Contenu VM → HTML de la page hôte | échappement systématique (`escapeHtml`, pages d'erreur) |
 | Requêtes iframe → VM | validation stricte (`request-codec.js`) : méthodes en liste blanche, chemins filtrés, en-têtes hop-by-hop retirés, aucune interpolation shell |
 | Application ↔ page hôte | iframe `sandbox` (pas de navigation du parent, pas de popups) |

@@ -40,6 +40,34 @@ accepts `postgresql` or `sqlite3`, `database_prepare` accepts `schema` (default)
 or `migrate`. `env:` values are treated as
 **inert data**, never evaluated at build time (see [`SECURITY.md`](SECURITY.md)).
 
+They are also **published**: the `env:` block is written as is to the application
+disk, which every visitor's browser downloads. The build is therefore refused
+(`[env-secret-published]`) when a name announces a secret (`…SECRET…`,
+`…PASSWORD…`, `…TOKEN…`, `…API_KEY…`), when a value starts like a known token
+(`ghp_`, `sk_live_`, `AKIA…`), or when it is a URL carrying the password of a
+real service (`DATABASE_URL`, `REDIS_URL`…). **Use a dummy value.** If it already
+is one, name the key in `env_assume_public:`; there is no global opt-out.
+
+**Your `.env*` files take the same path, so they follow the same rule.** The
+repository tree is copied onto that public disk: an `.env.production` holding a
+secret refuses the build (`[fichier-env-secret]`), naming the variables and never
+their values. One line fixes it:
+
+```yaml
+exclude: [.env.production]
+```
+
+Most of the time nothing is missing afterwards, since `dotenv` only lives in the
+`development` and `test` groups; a variable the sandbox does need is declared,
+with a dummy value, in `env:`. Three details:
+
+- a file your `.dockerignore` already drops — `/.env*`, which Rails has generated
+  since 7.1 — is not read;
+- in `.env.example`, `.env.development` and `.env.test`, which are meant to be
+  committed, only a real token is refused;
+- `env_assume_public:` covers these variables too, unless `env:` declares the same
+  one with another value: that value is the one you accepted publishing.
+
 `assets.output` accepts only paths **relative** to the application root, with no
 `..`, no absolute path and no character a shell could interpret: these values
 come from a third-party repository and end up in build commands. Anything that
@@ -183,11 +211,26 @@ sandbox. That is already the case today — the file is undecryptable there — 
 it is the model: a sandbox is for trying out, not for operating a service.
 Declare a dummy value in the `env:` block instead.
 
-Two cases where railsbox touches nothing: your repository versions its key (it
-is then kept as is, as for railsbox's own demo application), or you declared
-`RAILS_MASTER_KEY` in `env:` — hence named it in `env_assume_public:`, hence
-accepted publishing it. To observe the original behaviour, disarm the
-substitution:
+**A committed key changes nothing.** If your repository carries
+`config/master.key` or any `config/credentials/*.key`, railsbox removes them from
+the context, puts the throwaway pair in place, and says so in the report
+(`[credentials-cle-ecartee]`): leaving them on a public disk would publish all
+your credentials at once.
+
+> **Already published a sandbox with a committed key?** Earlier versions of
+> railsbox kept it. Treat the key as public: change it, along with every secret it
+> decrypts. Rebuilding replaces the sandbox online, not the copies already
+> downloaded.
+
+There is one case where railsbox touches nothing: you accept publishing the key,
+because it only opens demo values. Name it, like any other — the opt-out covers
+your key files as well as a `RAILS_MASTER_KEY` declared in `env:`:
+
+```yaml
+env_assume_public: [RAILS_MASTER_KEY]
+```
+
+To observe the original behaviour, disarm the substitution:
 
 ```yaml
 env:
@@ -467,7 +510,7 @@ What you need to know to adapt it:
 | Input | Default | Purpose |
 | --- | --- | --- |
 | `app-path` | `.` | path to the Rails application inside the calling repository |
-| `name` | repository name | short sandbox name (sanitised in all cases) |
+| `name` | repository name; that of `target-repo` if the calling repository is private | short sandbox name (sanitised in all cases) — **published with it** |
 | `base` | `3.3-r2` | railsbox base version (suits SQLite and PostgreSQL alike) — **this is what fixes the guest's Ruby**: `3.3-r2` ships 3.3.12 |
 | `seed` | (detected) | seed command, if you want to force one |
 | `publish` | `true` | publish to `gh-pages`, or build only |

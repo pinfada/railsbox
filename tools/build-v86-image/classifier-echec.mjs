@@ -110,15 +110,17 @@ export const REMEDES = Object.freeze({
     "Reproduisez `RAILS_ENV=production bin/rails assets:precompile` dans l'application : " +
     "railsbox exécute la commande standard, sans adaptation.",
   "credentials-cle-absente":
-    "railsbox substitue normalement une paire de credentials JETABLE quand la clé n'est pas " +
-    "versionnée : si ce refus tombe quand même, ou bien la substitution a été désarmée " +
-    "(RAILSBOX_KEEP_CREDENTIALS=1), ou bien votre application VERSIONNE sa clé mais son " +
-    ".dockerignore l'écarte — retirez-y la ligne, ou cessez de versionner la clé et laissez " +
-    "railsbox en fabriquer une (le disque applicatif est public, n'y mettez pas la vraie).",
+    "railsbox remplace normalement la clé de l'application par une paire de credentials " +
+    "JETABLE : si ce refus tombe quand même, ou bien la substitution a été désarmée " +
+    "(RAILSBOX_KEEP_CREDENTIALS=1), ou bien vous avez choisi de publier votre clé " +
+    "(env_assume_public: [RAILS_MASTER_KEY]) mais le .dockerignore de l'application l'écarte. " +
+    "Retirez la dérogation et laissez railsbox en fabriquer une : le disque applicatif est " +
+    "public, n'y mettez pas la vraie.",
   "credentials-cle-invalide":
-    "La clé versionnée par l'application ne déchiffre pas son propre fichier de credentials " +
-    "(clé tournée sans réécrire le .enc, ou paire d'environnement dépareillée). Rejouez " +
-    "`RAILS_ENV=production bin/rails credentials:show` hors railsbox : l'erreur y est identique.",
+    "La clé que vous publiez (env_assume_public: [RAILS_MASTER_KEY]) ne déchiffre pas le " +
+    "fichier de credentials de l'application : clé tournée sans réécrire le .enc, ou paire " +
+    "d'environnement dépareillée. Rejouez `RAILS_ENV=production bin/rails credentials:show` hors " +
+    "railsbox, l'erreur y est identique ; ou retirez la dérogation, une paire jetable suffit.",
   "db-connexion":
     "Vérifiez la base déclarée (clé database: de railsbox.yml) et que la base railsbox utilisée " +
     "fournit PostgreSQL (3.3-r2 au minimum) : le cluster est initialisé pendant la construction.",

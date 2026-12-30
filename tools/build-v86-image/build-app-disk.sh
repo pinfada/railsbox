@@ -404,10 +404,13 @@ echo "  Arbre du dépôt ${AVANT_MB} Mo → contexte livré au build ${APRES_MB}
 # (master.key est gitignoré, c'est la règle). Une application qui exige la clé
 # — `config.require_master_key = true` — refuse alors de démarrer, et
 # assets:precompile meurt sur « Missing encryption key to decrypt file with ».
-# Une paire JETABLE est substituée dans le contexte, jamais dans le dépôt, et
-# jamais quand l'application fournit sa propre clé : voir credentials-jetables.mjs.
+# Une paire JETABLE est substituée dans le contexte, jamais dans le dépôt. Une clé
+# que l'application apporterait en est RETIRÉE : le disque est public. Seul un
+# mainteneur qui nomme RAILS_MASTER_KEY dans env_assume_public: garde la sienne
+# (PUBLISH_CREDENTIALS_KEY, posé par l'analyse) : voir credentials-jetables.mjs.
 echo "→ Credentials de la sandbox…"
 APP_ENV_MANIFEST="${APP_ENV_MANIFEST:-}" \
+PUBLISH_CREDENTIALS_KEY="${PUBLISH_CREDENTIALS_KEY:-0}" \
   node "$SCRIPT_DIR/credentials-jetables.mjs" "$BUILD_CONTEXT"
 
 ########################################################################

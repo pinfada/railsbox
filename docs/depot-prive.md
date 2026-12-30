@@ -83,7 +83,7 @@ jobs:
   sandbox:
     uses: pinfada/railsbox/.github/workflows/construire-sandbox.yml@main
     permissions:
-      contents: write
+      contents: read
     with:
       target-repo: <compte>/<depot-vitrine>
     secrets:
@@ -93,6 +93,14 @@ jobs:
 `target-repo` dit où publier, `publish-key` est la clé d'écriture posée par le
 script : le jeton du workflow ne vaut que pour le dépôt courant, il ne peut rien
 écrire ailleurs. Sans ce secret, la construction s'arrête au moment de publier.
+C'est elle qui écrit, et sur la vitrine seulement : le jeton n'a donc besoin que
+de **lire** votre dépôt. Si votre workflow porte encore `contents: write`,
+remplacez-le par `contents: read`.
+
+La vitrine ne nomme pas votre dépôt source tant qu'il est privé, et la sandbox y
+prend par défaut le nom de la vitrine ; l'entrée `name:`, si vous la donnez, est
+publiée telle quelle.
+
 La démonstration sera servie sur `https://<compte>.github.io/<depot-vitrine>/`,
 et c'est cette URL-là que porte votre badge.
 

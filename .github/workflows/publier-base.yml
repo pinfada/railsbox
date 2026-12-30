@@ -61,29 +61,47 @@ jobs:
       # sur GHCR.
       contents: read
       packages: write
+    # Les entrées ne s'interpolent JAMAIS dans un bloc run : Actions y recopierait
+    # leur texte avant que le shell ne lise le script, dans un job qui porte
+    # packages:write et la clé du dépôt d'artefacts. Elles transitent par
+    # l'environnement, où le shell les traite comme des données.
     env:
       IMAGE: ghcr.io/${{ github.repository_owner }}/railsbox-base
+      IN_TAG: ${{ inputs.tag }}
+      IN_RUBY: ${{ inputs.ruby }}
+      IN_ASSETS_REPO: ${{ inputs.assets-repo }}
+      IN_OVERWRITE: ${{ inputs.overwrite }}
     steps:
+      # Ces valeurs deviennent une étiquette d'image, des chemins et une adresse
+      # de dépôt. REFUSÉES et non assainies : publier une base sous un autre nom
+      # que celui demandé serait pire qu'un échec.
+      - name: Validation des entrées
+        run: |
+          set -eu
+          refuser() { echo "::error title=Entrée refusée::$1"; exit 1; }
+          [[ "$IN_TAG" =~ ^[0-9][A-Za-z0-9._-]{0,63}$ ]] ||
+            refuser "tag : « 3.3 » ou « 3.3-r2 » attendu (chiffres, lettres, . _ -)."
+          [[ "$IN_RUBY" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9]+)?$ ]] ||
+            refuser "ruby : version complète attendue, comme « 3.3.12 »."
+          [[ "$IN_ASSETS_REPO" =~ ^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$ ]] ||
+            refuser "assets-repo : « proprietaire/depot » attendu."
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Une branche immuable par nouvelle base pour ne pas agrandir le site Pages.
       - name: Vérification de la destination
         if: ${{ inputs.push }}
-        env:
-          TAG: ${{ inputs.tag }}
-          RUBY: ${{ inputs.ruby }}
-          ASSETS_REPO: ${{ inputs.assets-repo }}
         run: |
           set -eu
-          case "$TAG" in
+          case "$IN_TAG" in
             3.4|4.0|4.0.10)
-              case "$TAG:$RUBY" in
+              case "$IN_TAG:$IN_RUBY" in
                 3.4:3.4.3|4.0:4.0.3|4.0.10:4.0.10) ;;
                 *) echo "::error::Version de Ruby incompatible avec le tag"; exit 1 ;;
               esac
-              ref="$(git ls-remote --heads "https://github.com/$ASSETS_REPO.git" "refs/heads/base-$TAG")"
+              ref="$(git ls-remote --heads "https://github.com/$IN_ASSETS_REPO.git" "refs/heads/base-$IN_TAG")"
               [ -z "$ref" ] || { echo "::error::Branche de base déjà publiée"; exit 1; }
-              echo "BRANCHE_BASE=base-$TAG" >> "$GITHUB_ENV"
+              echo "BRANCHE_BASE=base-$IN_TAG" >> "$GITHUB_ENV"
               ;;
           esac
 
@@ -92,11 +110,11 @@ jobs:
           set -o pipefail
           start=$(date +%s)
           docker build --platform linux/386 --progress=plain \
-            --build-arg "RUBY_VERSION=${{ inputs.ruby }}" \
-            --build-arg "BASE_NAME=base-${{ inputs.tag }}" \
+            --build-arg "RUBY_VERSION=${IN_RUBY}" \
+            --build-arg "BASE_NAME=base-${IN_TAG}" \
             --build-arg "WITH_REDIS=1" \
             -f tools/build-v86-image/base/Dockerfile \
-            -t "$IMAGE:${{ inputs.tag }}" \
+            -t "$IMAGE:${IN_TAG}" \
             tools/build-v86-image/base 2>&1 | tee /tmp/base.log | tail -25
           echo "## Base construite en $(( ($(date +%s) - start) / 60 )) min" >> "$GITHUB_STEP_SUMMARY"
 
@@ -106,11 +124,11 @@ jobs:
       # de publier une base dans cet état.
       - name: Vérification de l'architecture déclarée
         run: |
-          plateforme=$(docker run --rm --platform linux/386 "$IMAGE:${{ inputs.tag }}" \
+          plateforme=$(docker run --rm --platform linux/386 "$IMAGE:${IN_TAG}" \
             ruby -e 'print RUBY_PLATFORM')
           # xargs replie les espaces multiples ET retire ceux des extrémités :
           # sans cela la valeur garde une espace de tête et aucun motif ne colle.
-          classe=$(docker run --rm --platform linux/386 "$IMAGE:${{ inputs.tag }}" \
+          classe=$(docker run --rm --platform linux/386 "$IMAGE:${IN_TAG}" \
             readelf -h /usr/local/bin/ruby | grep -E '^ +(Class|Machine):' | cut -d: -f2 | xargs)
           {
             echo "| Contrôle | Valeur |"
@@ -130,7 +148,7 @@ jobs:
 
       - name: Vérification du contenu attendu de la base
         run: |
-          docker run --rm --platform linux/386 "$IMAGE:${{ inputs.tag }}" sh -c '
+          docker run --rm --platform linux/386 "$IMAGE:${IN_TAG}" sh -c '
             set -eu
             ruby -v
             test -x /opt/rib/guest-init.sh
@@ -159,7 +177,7 @@ jobs:
       # gem qui ne compile rien. C'est le SONAME que ruby-vips cherche.
       - name: Vérification du traitement d'images
         run: |
-          docker run --rm --platform linux/386 "$IMAGE:${{ inputs.tag }}" sh -c '
+          docker run --rm --platform linux/386 "$IMAGE:${IN_TAG}" sh -c '
             set -eu
             vips --version
             ldconfig -p | grep -q "libvips\.so\.42" || {
@@ -179,7 +197,7 @@ jobs:
       # greffon PNG, que rien d'autre ne toucherait.
       - name: Chargement réel de ruby-vips depuis Ruby
         run: |
-          docker run --rm --platform linux/386 "$IMAGE:${{ inputs.tag }}" sh -c '
+          docker run --rm --platform linux/386 "$IMAGE:${IN_TAG}" sh -c '
             set -eu
             gem install --no-document ffi ruby-vips
             ruby -e "
@@ -202,7 +220,7 @@ jobs:
       # pourrait atterrir au lieu de la sienne, sur son disque applicatif.
       - name: Vérification de l'absence de cluster dans le rootfs
         run: |
-          docker run --rm --platform linux/386 "$IMAGE:${{ inputs.tag }}" sh -c '
+          docker run --rm --platform linux/386 "$IMAGE:${IN_TAG}" sh -c '
             set -eu
             if [ -d /var/lib/postgresql/15/main ]; then
               echo "cluster par défaut présent dans le rootfs mutualisé"; exit 1
@@ -218,7 +236,7 @@ jobs:
         run: |
           docker run --rm -i --platform linux/386 \
             -e PGDATA=/tmp/pgtest -e RIB_PG_VERSION=15 \
-            "$IMAGE:${{ inputs.tag }}" sh -s <<'REPETITION'
+            "$IMAGE:${IN_TAG}" sh -s <<'REPETITION'
           set -eu
           psql_postgres() {
             su -s /bin/sh postgres -c \
@@ -262,22 +280,22 @@ jobs:
       - name: Extraction du rootfs et fabrication de l'ext2
         run: |
           sudo bash tools/build-v86-image/base/base-build.sh \
-            --image "$IMAGE:${{ inputs.tag }}" \
-            --name "base-${{ inputs.tag }}"
+            --image "$IMAGE:${IN_TAG}" \
+            --name "base-${IN_TAG}"
           # base-build.sh tourne en root pour préserver les uid : les étapes
           # Node qui suivent doivent pouvoir écrire dans public/disks.
           sudo chown -R "$USER" public/disks
           ls -la public/disks
 
       - name: Capture de l'instantané de base
-        run: node tools/build-v86-image/make-base-snapshot.mjs --base "base-${{ inputs.tag }}"
+        run: node tools/build-v86-image/make-base-snapshot.mjs --base "base-${IN_TAG}"
 
       # Un répertoire PAR VERSION : c'est ce qui rend l'immutabilité de l'ADR
       # 0004 réelle. Une démonstration épinglée sur base-3.3 continue de
       # fonctionner le jour où base-3.4 paraît, puisqu'elles coexistent.
       - name: Découpage en morceaux zstd
         run: |
-          version="base-${{ inputs.tag }}"
+          version="base-${IN_TAG}"
           node tools/build-v86-image/split-artifact.mjs \
             "public/disks/${version}.ext2" --zstd --out "publication/${version}"
           cp "public/disks/${version}-vmlinuz" "publication/${version}/"
@@ -296,7 +314,7 @@ jobs:
       # Sans elle, une corruption ne se verrait qu'au boot d'un visiteur.
       - name: Vérification du réassemblage
         run: |
-          version="base-${{ inputs.tag }}"
+          version="base-${IN_TAG}"
           node tools/build-v86-image/assemble-artifact.mjs \
             "publication/${version}/${version}.ext2.zst" --out /tmp/verif.ext2
           attendu=$(node -p "require('./publication/${version}/${version}.ext2-parts.json').totalBytes")
@@ -312,14 +330,14 @@ jobs:
           # une donnée, et il ne peut pas fuiter dans une ligne de commande.
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-          docker push "$IMAGE:${{ inputs.tag }}"
-          echo "DIGEST=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:${{ inputs.tag }}" 2>/dev/null || echo -)" >> "$GITHUB_ENV"
-          digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:${{ inputs.tag }}" 2>/dev/null || echo "-")
+          echo "$GH_TOKEN" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          docker push "$IMAGE:${IN_TAG}"
+          echo "DIGEST=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:${IN_TAG}" 2>/dev/null || echo -)" >> "$GITHUB_ENV"
+          digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:${IN_TAG}" 2>/dev/null || echo "-")
           {
             echo "## Publiée"
             echo ""
-            echo "\`$IMAGE:${{ inputs.tag }}\`"
+            echo "\`$IMAGE:${IN_TAG}\`"
             echo ""
             echo "Empreinte : \`${digest}\`"
             echo ""
@@ -344,24 +362,23 @@ jobs:
         if: ${{ inputs.push }}
         env:
           DEPLOY_KEY: ${{ secrets.ASSETS_DEPLOY_KEY }}
-          ASSETS_REPO: ${{ inputs.assets-repo }}
         run: |
           set -eu
-          version="base-${{ inputs.tag }}"
+          version="base-${IN_TAG}"
 
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
           printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
           ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
 
-          distant="git@github.com:${ASSETS_REPO}.git"
+          distant="git@github.com:${IN_ASSETS_REPO}.git"
           if [ -n "${BRANCHE_BASE:-}" ]; then
             cd publication
             git init -q -b "$BRANCHE_BASE"
             git config user.email "actions@github.com"
             git config user.name "railsbox CI"
             git add -- "$version"
-            git commit -qm "Artefacts $version (railsbox@${{ github.sha }})"
+            git commit -qm "Artefacts $version (railsbox@${GITHUB_SHA})"
             git push "$distant" "HEAD:refs/heads/$BRANCHE_BASE"
             exit 0
           fi
@@ -373,7 +390,7 @@ jobs:
 
           # Garde d'immutabilité : une version déjà publiée ne se réécrit pas,
           # des sandboxes l'épinglent peut-être déjà.
-          if [ -d "publie/$version" ] && [ "${{ inputs.overwrite }}" != "true" ]; then
+          if [ -d "publie/$version" ] && [ "${IN_OVERWRITE}" != "true" ]; then
             echo "::error::$version est déjà publiée. Utilisez une nouvelle version, ou cochez overwrite en connaissance de cause."
             exit 1
           fi
@@ -390,7 +407,7 @@ jobs:
           # l'historique reste plat tout en conservant toutes les versions.
           git checkout -q --orphan publication-plate
           git add -A
-          git commit -q -m "artefacts railsbox — ${version} (railsbox@${{ github.sha }})"
+          git commit -q -m "artefacts railsbox — ${version} (railsbox@${GITHUB_SHA})"
           git branch -M gh-pages
           git push -f origin gh-pages
           echo "versions publiées : $(ls -d */ 2>/dev/null | tr -d / | tr '\n' ' ')"
@@ -398,22 +415,22 @@ jobs:
       - name: Récapitulatif
         if: ${{ inputs.push }}
         run: |
-          proprietaire="${{ inputs.assets-repo }}"
-          racine="https://${proprietaire%%/*}.github.io/${proprietaire##*/}/base-${{ inputs.tag }}"
+          proprietaire="${IN_ASSETS_REPO}"
+          racine="https://${proprietaire%%/*}.github.io/${proprietaire##*/}/base-${IN_TAG}"
           if [ -n "${BRANCHE_BASE:-}" ]; then
             racine="https://raw.githubusercontent.com/$proprietaire/$BRANCHE_BASE/$BRANCHE_BASE"
           fi
           {
-            echo "## Base ${{ inputs.tag }} publiée"
+            echo "## Base ${IN_TAG} publiée"
             echo ""
             echo "| Face | Adresse |"
             echo "|---|---|"
-            echo "| Image de construction | \`$IMAGE:${{ inputs.tag }}\` |"
+            echo "| Image de construction | \`$IMAGE:${IN_TAG}\` |"
             echo "| Empreinte | \`${DIGEST:--}\` |"
-            echo "| Rootfs (morceaux zstd) | \`${racine}/base-${{ inputs.tag }}.ext2.zst\` |"
-            echo "| Noyau | \`${racine}/base-${{ inputs.tag }}-vmlinuz\` |"
-            echo "| Initrd | \`${racine}/base-${{ inputs.tag }}-initrd\` |"
-            echo "| Instantané de base (CI mainteneur) | \`${racine}/base-${{ inputs.tag }}-state.bin.gz\` |"
+            echo "| Rootfs (morceaux zstd) | \`${racine}/base-${IN_TAG}.ext2.zst\` |"
+            echo "| Noyau | \`${racine}/base-${IN_TAG}-vmlinuz\` |"
+            echo "| Initrd | \`${racine}/base-${IN_TAG}-initrd\` |"
+            echo "| Instantané de base (CI mainteneur) | \`${racine}/base-${IN_TAG}-state.bin.gz\` |"
             echo ""
             echo "Le visiteur ne lit que les morceaux, le noyau et l'initrd —"
             echo "v86 dérive le nom du morceau contenant l'offset demandé."
