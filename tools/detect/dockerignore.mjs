@@ -98,6 +98,9 @@ export function ecarteParDockerignore(source, chemin) {
   return ecarte;
 }
 
+/** Ce que credentials-jetables.mjs retire ou réécrit avant que BuildKit ne lise. */
+const REMPLACE_AVANT_LECTURE = /\.(?:key|yml\.enc)$/;
+
 /**
  * Applique la cible d'un lien au dossier qui le contient. « / » est la racine du
  * contexte, et « .. » ne remonte pas plus haut.
@@ -142,7 +145,8 @@ export function cheminDuDockerignore(racine, estExclu = () => false) {
   /** @type {string[]|null} */
   let segments = [".dockerignore"];
   for (let liens = 0; segments !== null && liens <= LIENS_MAX; liens += 1) {
-    if (INTROUVABLE.test(segments.join("/"))) return null;
+    const chemin = segments.join("/");
+    if (INTROUVABLE.test(chemin) || REMPLACE_AVANT_LECTURE.test(chemin)) return null;
     let rang = 0;
     let etat;
     do {
@@ -152,7 +156,7 @@ export function cheminDuDockerignore(racine, estExclu = () => false) {
       etat = lstatSync(join(racine, ...atteint), { throwIfNoEntry: false });
     } while (rang < segments.length && etat?.isDirectory());
     if (!etat?.isSymbolicLink()) {
-      return rang === segments.length && etat?.isFile() ? segments.join("/") : null;
+      return rang === segments.length && etat?.isFile() ? chemin : null;
     }
     // `sep` : l'antislash ne sépare que sous Windows ; ailleurs, il fait partie du nom.
     const cible = readlinkSync(join(racine, ...segments.slice(0, rang))).replaceAll(sep, "/");

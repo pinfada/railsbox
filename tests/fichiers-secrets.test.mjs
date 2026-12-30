@@ -185,6 +185,8 @@ for (const [cas, cible, manifest, applique] of /** @type {const} */ ([
   ["à travers un fichier ordinaire", "regles/docker", {}, false],
   ["qui tourne en rond", ".dockerignore", {}, false],
   ["vers un fichier exclu du contexte", "docker/regles", { excludePaths: ["docker"] }, false],
+  ["vers une clé que la construction retire", "config/credentials/staging.key", {}, false],
+  ["vers un fichier que la construction réécrit", "config/credentials.yml.enc", {}, false],
   // Ces trois-là, BuildKit les applique parfois : dans le doute, le .env est livré.
   ["qui remonte depuis un dossier en lien", "alias/../regles", {}, false],
   ["qui remonte par un dossier en lien jusqu'aux règles", "alias/../docker/regles", {}, false],
@@ -217,6 +219,8 @@ for (const [cas, cible, manifest, applique] of /** @type {const} */ ([
       "partage/regles": "/.env*\n",
       "app/regles": "# rien\n",
       "app/autre/rien": "",
+      "app/config/credentials/staging.key": "/.env*\n",
+      "app/config/credentials.yml.enc": "/.env*\n",
       "app/docker\\regles": "/.env*\n",
       "app/[regles]": "/.env*\n",
       "app/!regles": "/.env*\n",
@@ -238,7 +242,7 @@ for (const [cas, cible, manifest, applique] of /** @type {const} */ ([
     await symlink(cible.replace("@", parent), join(racine, ".dockerignore"));
     const findings = await fichiersSecretsFindings(racine, manifest);
     assert.deepEqual(
-      findings.map(({ code }) => code),
+      findings.map(({ code }) => code).filter((code) => code !== "credentials-cle-ecartee"),
       applique ? [] : ["fichier-env-secret"],
     );
   });
