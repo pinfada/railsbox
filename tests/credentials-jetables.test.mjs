@@ -19,8 +19,9 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { createDecipheriv } from "node:crypto";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -43,6 +44,9 @@ import {
 
 const RACINE_DEPOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DEMO_CONFIG = join(RACINE_DEPOT, "tools", "demo-app", "demo", "config");
+
+/** Clé inventée, au format de Rails : ce qui ne doit jamais ressortir d'ici. */
+const VRAIE_CLE = "deadbeef".repeat(4);
 
 const dossiers = [];
 
@@ -212,21 +216,111 @@ test("sans paire d'environnement, c'est master.key qui décide", async () => {
   });
 });
 
-test("une clé versionnée est conservée telle quelle", async () => {
+test("une clé versionnée n'entre jamais dans la sandbox : une paire jetable la remplace", async () => {
+  // Le disque applicatif est public. La clé était pourtant « conservée », avec
+  // le fichier qu'elle déchiffre : publier la sandbox d'un dépôt privé publiait
+  // tous ses credentials.
   const racine = await contexte({
     "config/credentials.yml.enc": "chiffré",
-    "config/master.key": "77acef8c4959066030ecda51cc70f9f6",
+    "config/master.key": VRAIE_CLE,
+    "config/credentials/staging.yml.enc": "chiffré",
+    "config/credentials/staging.key": VRAIE_CLE,
+    "config/credentials/orpheline.key": VRAIE_CLE,
+    ".dockerignore": "/config/master.key\n/config/credentials/*.key\n",
   });
   const resultat = substituerCredentials(racine);
+  assert.equal(resultat.substituee, true);
+  assert.deepEqual(resultat.ecartees, [
+    "config/master.key",
+    "config/credentials/orpheline.key",
+    "config/credentials/staging.key",
+  ]);
+
+  // Celle de staging aussi est remplacée : des seeds qui refusent la production
+  // y tournent, et une application peut y exiger sa clé.
+  const dockerignore = await readFile(join(racine, ".dockerignore"), "utf8");
+  for (const [chemin, chiffre] of [
+    ["config/master.key", "config/credentials.yml.enc"],
+    ["config/credentials/staging.key", "config/credentials/staging.yml.enc"],
+  ]) {
+    const cle = await readFile(join(racine, chemin), "utf8");
+    assert.notEqual(cle, VRAIE_CLE, chemin);
+    const contenu = await readFile(join(racine, chiffre), "utf8");
+    assert.match(dechiffrerCommeRails(contenu, cle), /^secret_key_base: /m);
+    assert.ok(dockerignore.includes(`\n!${chemin}\n`), chemin);
+  }
+  // Une clé sans fichier à déchiffrer n'a rien à ouvrir : elle part.
+  assert.equal(existsSync(join(racine, "config/credentials/orpheline.key")), false);
+
+  const rapport = formaterRapport(resultat);
+  assert.match(rapport, /config\/master\.key, .*config\/credentials\/staging\.key/);
+  assert.match(rapport, /écartée/);
+  assert.match(rapport, /env_assume_public: \[RAILS_MASTER_KEY\]/, "la dérogation est nommée");
+  assert.doesNotMatch(rapport, /absent/, "la clé n'était pas absente, elle a été retirée");
+  assert.doesNotMatch(rapport, new RegExp(VRAIE_CLE));
+});
+
+test("désarmer la substitution ne laisse pas passer la clé", async () => {
+  const racine = await contexte({ "config/master.key": VRAIE_CLE });
+  const resultat = substituerCredentials(racine, { keep: true });
+  assert.equal(resultat.substituee, false);
+  assert.equal(existsSync(join(racine, "config/master.key")), false);
+  assert.match(formaterRapport(resultat), /écartée/);
+});
+
+test("une clé assumée publique est conservée, et le rapport dit qu'elle est publiée", async () => {
+  const racine = await contexte({
+    "config/credentials.yml.enc": "chiffré",
+    "config/master.key": VRAIE_CLE,
+  });
+  const resultat = substituerCredentials(racine, { cleAssumeePublique: true });
   assert.equal(resultat.substituee, false);
   assert.equal(resultat.raison, "fichier");
+  assert.equal(await readFile(join(racine, "config/master.key"), "utf8"), VRAIE_CLE);
   assert.equal(await readFile(join(racine, "config/credentials.yml.enc"), "utf8"), "chiffré");
+  assert.match(formaterRapport(resultat), /config\/master\.key.*PUBLIÉE/);
+});
+
+test("la paire est écrite dans le contexte, jamais à travers un lien", async () => {
+  // Un lien absolu survit à la copie du contexte : écrire à travers lui
+  // remplacerait les credentials du mainteneur, sur son propre disque.
+  const ailleurs = await contexte({ "credentials.yml.enc": "les vrais" });
+  const racine = await contexte({ "config/application.rb": "" });
+  await symlink(join(ailleurs, "credentials.yml.enc"), join(racine, "config/credentials.yml.enc"));
+  assert.equal(substituerCredentials(racine).substituee, true);
+  assert.equal(await readFile(join(ailleurs, "credentials.yml.enc"), "utf8"), "les vrais");
+  const cle = await readFile(join(racine, "config/master.key"), "utf8");
+  const contenu = await readFile(join(racine, "config/credentials.yml.enc"), "utf8");
+  assert.match(dechiffrerCommeRails(contenu, cle), /^secret_key_base: /m);
+});
+
+test("la construction transmet la dérogation, et rien d'autre ne l'ouvre", async () => {
+  const script = "tools/build-v86-image/credentials-jetables.mjs";
+  for (const [publier, conservee] of Object.entries({ 1: true, 0: false, "": false })) {
+    const racine = await contexte({ "config/master.key": VRAIE_CLE });
+    const { status, stdout, stderr } = spawnSync(process.execPath, [script, racine], {
+      cwd: RACINE_DEPOT,
+      encoding: "utf8",
+      env: { ...process.env, APP_ENV_MANIFEST: "", PUBLISH_CREDENTIALS_KEY: publier },
+    });
+    assert.equal(status, 0, stderr);
+    assert.doesNotMatch(stdout, new RegExp(VRAIE_CLE));
+    const cle = await readFile(join(racine, "config/master.key"), "utf8");
+    assert.equal(cle === VRAIE_CLE, conservee, `PUBLISH_CREDENTIALS_KEY=${publier}`);
+  }
+  const construction = readFileSync(
+    join(RACINE_DEPOT, "tools/build-v86-image/build-app-disk.sh"),
+    "utf8",
+  );
+  assert.match(
+    construction,
+    /PUBLISH_CREDENTIALS_KEY="\$\{PUBLISH_CREDENTIALS_KEY:-0\}" \\\n {2}node "\$SCRIPT_DIR\/credentials-jetables\.mjs" "\$BUILD_CONTEXT"/,
+  );
 });
 
 test("un RAILS_MASTER_KEY déclaré dans railsbox.yml est respecté", async () => {
   const racine = await contexte({ "config/credentials.yml.enc": "chiffré" });
-  const envManifest =
-    "export DEMO_TOKEN='x'\nexport RAILS_MASTER_KEY='77acef8c4959066030ecda51cc70f9f6'\n";
+  const envManifest = `export DEMO_TOKEN='x'\nexport RAILS_MASTER_KEY='${VRAIE_CLE}'\n`;
   assert.equal(sourceDeLaCle(racine, resoudrePaire(racine), envManifest), "environnement");
   const resultat = substituerCredentials(racine, { envManifest });
   assert.equal(resultat.substituee, false);

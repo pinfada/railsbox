@@ -7,6 +7,7 @@
 import { join } from "node:path";
 import { detectApp, readOptionalFile } from "./detect.mjs";
 import { sandboxSansDonneesFindings } from "./donnees-demo.mjs";
+import { fichiersSecretsFindings } from "./fichiers-secrets.mjs";
 import { mergeManifest, parseRailsboxYml } from "./manifest.mjs";
 import { formatReport, hasBlocking } from "./report.mjs";
 
@@ -45,6 +46,7 @@ async function main() {
       seedsFile: manifest.seedsFile,
       seedCommand: manifest.seed?.command,
     }),
+    ...(await fichiersSecretsFindings(appDir, manifest)),
   );
 
   console.log(formatReport({ manifest, findings }));

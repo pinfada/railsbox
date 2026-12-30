@@ -50,12 +50,34 @@ n'est pas le configurer, c'est le publier : le `chmod 600` du fichier n'y
 change rien, le visiteur est root dans sa propre VM. La détection refuse donc
 la construction (`[env-secret-published]`, bloquant) dès qu'un nom annonce un
 secret (`…MASTER_KEY…`, `…SECRET…`, `…PASSWORD…`, `…TOKEN…`, `…API_KEY…`,
-`…PRIVATE_KEY…`, `…CREDENTIALS…`, `…ACCESS_KEY…`) ou qu'une valeur porte le
-préfixe d'un jeton connu (`ghp_`, `sk_live_`, `AKIA…`, `xoxb-`…). **Mettez une
-valeur factice** : une sandbox sert à faire essayer, pas à opérer un service.
+`…PRIVATE_KEY…`, `…CREDENTIALS…`, `…ACCESS_KEY…`), qu'une valeur porte le
+préfixe d'un jeton connu (`ghp_`, `sk_live_`, `AKIA…`, `xoxb-`…) ou qu'elle est
+une URL au mot de passe d'un service réel (`DATABASE_URL`, `REDIS_URL`…).
+**Mettez une valeur factice** : une sandbox sert à faire essayer, pas à opérer
+un service.
 Si la valeur est déjà factice — une démonstration porte légitimement un faux
 `DEMO_TOKEN` — nommez la clé dans `env_assume_public:`, une entrée par clé.
 Il n'y a pas de dérogation globale : ce qu'on assume publier, on le nomme.
+
+**Vos fichiers `.env*` suivent le même chemin, donc la même règle.** L'arbre du
+dépôt est recopié sur ce disque public : un `.env.production` qui porte un
+secret refuse la construction (`[fichier-env-secret]`), en nommant les
+variables, jamais leurs valeurs. Le remède tient en une ligne :
+
+```yaml
+exclude: [.env.production]
+```
+
+Le plus souvent rien ne manque ensuite, `dotenv` ne vivant que dans les groupes
+`development` et `test` ; une variable dont la sandbox a besoin se déclare,
+factice, dans `env:`. Trois précisions :
+
+- un fichier que votre `.dockerignore` écarte déjà — `/.env*`, que Rails génère
+  depuis 7.1 — n'est pas relu ;
+- dans `.env.example`, `.env.development` et `.env.test`, faits pour être
+  versionnés, seul un jeton réel est refusé ;
+- `env_assume_public:` couvre aussi ces variables, sauf si `env:` déclare la même
+  avec une autre valeur : c'est cette valeur-là que vous avez assumée.
 
 `assets.output` n'accepte que des chemins **relatifs** à la racine de
 l'application, sans `..`, sans chemin absolu et sans caractère qu'un shell
@@ -209,11 +231,26 @@ C'est déjà le cas aujourd'hui — le fichier y est indéchiffrable — et c'es
 modèle : une sandbox sert à faire essayer, pas à opérer un service. Une valeur
 factice se déclare dans le bloc `env:`.
 
-Deux cas où railsbox ne touche à rien : votre dépôt versionne sa clé (celle-ci
-est alors conservée telle quelle, comme pour l'application de démonstration de
-railsbox), ou vous avez déclaré `RAILS_MASTER_KEY` dans `env:` — donc nommé dans
-`env_assume_public:`, donc assumé de le publier. Pour observer le comportement
-d'origine, désarmez la substitution :
+**Une clé versionnée n'y change rien.** Si votre dépôt porte `config/master.key`
+ou des `config/credentials/*.key`, railsbox les retire du contexte, y met la
+paire jetable, et le dit dans le rapport (`[credentials-cle-ecartee]`) : les
+laisser sur un disque public publierait tous vos credentials d'un coup.
+
+> **Vous aviez déjà publié une sandbox avec une clé versionnée ?** Les versions
+> antérieures de railsbox la conservaient. Tenez la clé pour publique : changez-la,
+> ainsi que chaque secret qu'elle déchiffre. Reconstruire remplace la sandbox en
+> ligne, pas les copies déjà téléchargées.
+
+Un seul cas où railsbox ne touche à rien : vous assumez de publier la clé, parce
+qu'elle n'ouvre que des valeurs de démonstration. Nommez-la, comme n'importe
+quelle autre — la dérogation vaut pour vos fichiers de clé comme pour un
+`RAILS_MASTER_KEY` déclaré dans `env:` :
+
+```yaml
+env_assume_public: [RAILS_MASTER_KEY]
+```
+
+Pour observer le comportement d'origine, désarmez la substitution :
 
 ```yaml
 env:

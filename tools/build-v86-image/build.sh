@@ -114,6 +114,15 @@ fi
 # shellcheck disable=SC1090
 . "$ARGS_FILE"
 
+# Cette voie envoie le dossier de l'application TEL QUEL à docker : ni filtrage,
+# ni retrait des clés de credentials. Le rapport ci-dessus décrit le disque
+# applicatif de build-app-disk.sh ; ici la clé entre dans l'image, et il faut le
+# dire à qui la publierait.
+for cle in "$APP_DIR"/config/master.key "$APP_DIR"/config/credentials/*.key; do
+  [ -e "$cle" ] || continue
+  echo "  ⚠ ${cle#"$APP_DIR"/} entre dans cette image : ne la publiez pas (seul build-app-disk.sh retire les clés)." >&2
+done
+
 if [ -n "$RUBY_OVERRIDE" ]; then RUBY_VERSION="$RUBY_OVERRIDE"; fi
 if [ -n "$DB_PREPARE_OVERRIDE" ]; then DB_PREPARE_COMMAND="$DB_PREPARE_OVERRIDE"; fi
 if [ "$SEED_OVERRIDE_SET" -eq 1 ]; then SEED_COMMAND="$SEED_OVERRIDE"; fi

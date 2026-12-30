@@ -16,6 +16,7 @@ import { mecanismeCouvert, messageMecanismeInconnu } from "../detect/authentific
 import { detectApp, readOptionalFile } from "../detect/detect.mjs";
 import { sandboxSansDonneesFindings } from "../detect/donnees-demo.mjs";
 import { planExclusions } from "../detect/exclusions.mjs";
+import { DEROGATION_CLES, fichiersSecretsFindings } from "../detect/fichiers-secrets.mjs";
 import { createFinding, SEVERITY } from "../detect/findings.mjs";
 
 /** @typedef {import("../detect/findings.mjs").Finding} Finding */
@@ -674,6 +675,9 @@ export function buildArgs({
     // Consommé par build-app-disk.sh, qui fabrique un contexte filtré plutôt
     // que d'écrire un .dockerignore dans le dépôt du mainteneur.
     APP_EXCLUDES: exclusions.paths.join(" "),
+    // Les clés de credentials de l'application sont retirées du contexte, le
+    // disque étant public. Seul le mainteneur qui NOMME la sienne la publie.
+    PUBLISH_CREDENTIALS_KEY: manifest.envAssumePublic?.includes(DEROGATION_CLES) ? "1" : "0",
     EXTRA_PACKAGES: paquets.all.join(" "),
     // Surcouche système (ADR 0006) : ce que la base épinglée ne fournit PAS.
     // Installé au build du disque applicatif, relocalisé sur celui-ci, et
@@ -799,6 +803,10 @@ export async function analyzeApp(appDir, appName, options = {}) {
       seedCommand: manifest.seed?.command,
     }),
   );
+
+  // Les secrets que l'application porte dans ses propres fichiers. Après la
+  // fusion : exclude: et env_assume_public: décident de ce qui sera publié.
+  findings.push(...(await fichiersSecretsFindings(appDir, manifest)));
 
   // Auto-connexion promise mais mécanisme non reconnu : le contrôle a lieu ici
   // parce qu'il croise une donnée DÉTECTÉE (le mécanisme) et une donnée

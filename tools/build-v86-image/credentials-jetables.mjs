@@ -19,6 +19,12 @@
 // (detect/env-secrets.mjs). Aucune entrée du workflow réutilisable n'ouvre de
 // canal pour une telle clé, et il ne faut pas en ouvrir.
 //
+// La même règle vaut pour la clé que l'application VERSIONNE : dans un dépôt
+// privé la pratique existe, et la « conserver » publiait d'un coup la clé et le
+// fichier qu'elle déchiffre. Toutes les clés sont donc retirées du contexte,
+// celles que la sandbox ne lit pas comprises (`staging.key`). Seule issue :
+// nommer RAILS_MASTER_KEY dans `env_assume_public:`.
+//
 // La parade. Substituer, DANS LE CONTEXTE DE CONSTRUCTION seulement, une paire
 // NEUVE tirée au hasard ici : une clé jetable et un `credentials.yml.enc`
 // qu'elle déchiffre. `require_master_key` est satisfait, l'application démarre,
@@ -47,10 +53,12 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { DEROGATION_CLES, clesDeCredentials } from "../detect/fichiers-secrets.mjs";
 
 /** Environnement Rails de la sandbox : le disque est bâti et démarre en production. */
 export const ENV_SANDBOX = "production";
@@ -68,6 +76,19 @@ export const MARQUEUR_DOCKERIGNORE = "# railsbox : credentials jetables réinté
  */
 
 /**
+ * Paire à laquelle appartient une clé, selon les conventions de Rails.
+ * @param {string} cle chemin de la clé, relatif à la racine
+ * @returns {Paire} clé et fichier qu'elle déchiffre
+ */
+function paireDe(cle) {
+  return {
+    contenu:
+      cle === "config/master.key" ? "config/credentials.yml.enc" : cle.replace(/key$/, "yml.enc"),
+    cle,
+  };
+}
+
+/**
  * Résout la paire de credentials qu'une application Rails utilisera dans un
  * environnement donné, selon les mêmes règles que
  * `Rails::Application::Configuration#credentials` : une paire propre à
@@ -78,22 +99,19 @@ export const MARQUEUR_DOCKERIGNORE = "# railsbox : credentials jetables réinté
  * @returns {Paire} chemins relatifs, séparateur `/` sur toutes les plateformes
  */
 export function resoudrePaire(racine, env = ENV_SANDBOX) {
-  const parEnv = `config/credentials/${env}.yml.enc`;
-  if (existsSync(resolve(racine, parEnv))) {
-    return { contenu: parEnv, cle: `config/credentials/${env}.key` };
-  }
-  return { contenu: "config/credentials.yml.enc", cle: "config/master.key" };
+  const parEnv = paireDe(`config/credentials/${env}.key`);
+  return existsSync(resolve(racine, parEnv.contenu)) ? parEnv : paireDe("config/master.key");
 }
 
 /**
  * Dit d'où viendrait la clé de déchiffrement, si elle existe.
  *
- * Deux sources, et deux seulement : le fichier versionné par l'application
- * (railsbox le respecte — sa propre application de démonstration commite le
- * sien), et `RAILS_MASTER_KEY` déclaré dans le bloc `env:` de railsbox.yml. Le
- * second cas suppose que le mainteneur a nommé la variable dans
- * `env_assume_public:`, donc qu'il assume de la publier : c'est son choix, et la
- * substitution n'a pas à le contredire.
+ * Deux sources, et deux seulement : le fichier de l'application, et
+ * `RAILS_MASTER_KEY` déclaré dans le bloc `env:` de railsbox.yml. Toutes deux
+ * supposent que le mainteneur a nommé RAILS_MASTER_KEY dans
+ * `env_assume_public:`, donc qu'il assume de publier sa clé : c'est son choix, et
+ * la substitution n'a pas à le contredire. Sans cela le fichier a déjà été
+ * retiré du contexte quand cette question se pose.
  * @param {string} racine racine de l'application
  * @param {Paire} paire paire résolue
  * @param {string} [envManifest] fragment shell `export NOM='valeur'`
@@ -233,22 +251,25 @@ export function genererPaire(alea = randomBytes, credentialsScalaires = []) {
 }
 
 /**
- * Ajoute au `.dockerignore` du CONTEXTE les négations qui réintègrent la paire.
+ * Ajoute au `.dockerignore` du CONTEXTE les négations qui réintègrent les paires.
  *
  * Sans elles, BuildKit écarterait la clé qu'on vient d'écrire — le
  * `.dockerignore` de Rails l'ignore explicitement, et railsbox conserve celui de
  * l'application. Sans fichier, il n'y a aucun filtrage à contredire.
  * @param {string} racine racine du contexte de construction
- * @param {Paire} paire paire à réintégrer
+ * @param {...Paire} paires paires à réintégrer
  * @returns {boolean} vrai si le fichier a été complété
  */
-export function reintegrerDansDockerignore(racine, paire) {
+export function reintegrerDansDockerignore(racine, ...paires) {
   const chemin = resolve(racine, ".dockerignore");
   if (!existsSync(chemin)) return false;
   const existant = readFileSync(chemin, "utf8");
   if (existant.includes(MARQUEUR_DOCKERIGNORE)) return false;
   const separateur = existant === "" || existant.endsWith("\n") ? "" : "\n";
-  const negations = [MARQUEUR_DOCKERIGNORE, `!${paire.cle}`, `!${paire.contenu}`];
+  const negations = [
+    MARQUEUR_DOCKERIGNORE,
+    ...paires.flatMap(({ cle, contenu }) => [`!${cle}`, `!${contenu}`]),
+  ];
   appendFileSync(chemin, `${separateur}\n${negations.join("\n")}\n`);
   return true;
 }
@@ -259,32 +280,64 @@ export function reintegrerDansDockerignore(racine, paire) {
  * @property {"fichier"|"environnement"|"desarme"|"aucune-cle"} raison ce qui a décidé
  * @property {Paire} paire paire concernée
  * @property {boolean} dockerignore vrai si le .dockerignore du contexte a été complété
+ * @property {string[]} ecartees clés de l'application retirées du contexte
  * @property {string[]} [credentialsScalaires] valeurs métier jetables ajoutées
  */
+
+/**
+ * Retire du contexte les clés de credentials que l'application y a apportées.
+ * @param {string} racine racine du contexte de construction
+ * @returns {string[]} chemins relatifs des clés retirées
+ */
+function ecarterCles(racine) {
+  const cles = clesDeCredentials(racine);
+  for (const cle of cles) rmSync(resolve(racine, cle));
+  return cles;
+}
 
 /**
  * Substitue une paire jetable dans un contexte de construction, si nécessaire.
  *
  * N'écrit JAMAIS dans le dépôt analysé : l'appelant passe la copie filtrée.
  * @param {string} racine racine du contexte de construction
- * @param {{env?: string, envManifest?: string, keep?: boolean, alea?: (taille: number) => Buffer}} [options] réglages
+ * @param {{env?: string, envManifest?: string, keep?: boolean, cleAssumeePublique?: boolean, alea?: (taille: number) => Buffer}} [options] réglages
  * @returns {Substitution} ce qui a été fait
  */
 export function substituerCredentials(racine, options = {}) {
-  const { env = ENV_SANDBOX, envManifest = "", keep = false, alea = randomBytes } = options;
+  const {
+    env = ENV_SANDBOX,
+    envManifest = "",
+    keep = false,
+    cleAssumeePublique = false,
+    alea = randomBytes,
+  } = options;
+  // Avant toute décision : désarmer la SUBSTITUTION n'autorise pas à publier.
+  const ecartees = cleAssumeePublique ? [] : ecarterCles(racine);
   const paire = resoudrePaire(racine, env);
-  if (keep) return { substituee: false, raison: "desarme", paire, dockerignore: false };
+  if (keep) return { substituee: false, raison: "desarme", paire, dockerignore: false, ecartees };
   const source = sourceDeLaCle(racine, paire, envManifest);
-  if (source) return { substituee: false, raison: source, paire, dockerignore: false };
+  if (source) return { substituee: false, raison: source, paire, dockerignore: false, ecartees };
 
   const credentialsScalaires = detecterCredentialsScalaires(racine);
   const { cle, contenu } = genererPaire(alea, credentialsScalaires);
-  for (const [relatif, texte] of [
-    [paire.cle, cle],
-    [paire.contenu, contenu],
-  ]) {
+  // La même paire partout où une clé vient d'être retirée : des seeds qui
+  // refusent la production tournent en staging ou en development, et y lisent
+  // la leur.
+  const paires = [
+    paire,
+    ...ecartees
+      .filter((ecartee) => ecartee !== paire.cle)
+      .map(paireDe)
+      .filter((autre) => existsSync(resolve(racine, autre.contenu))),
+  ];
+  for (const [relatif, texte] of paires.flatMap((une) => [
+    [une.cle, cle],
+    [une.contenu, contenu],
+  ])) {
     const chemin = resolve(racine, relatif);
     mkdirSync(dirname(chemin), { recursive: true });
+    // Un lien est remplacé, pas suivi : il mènerait aux vrais credentials.
+    rmSync(chemin, { force: true });
     // Sans saut de ligne final, comme les écrit Rails : `read_key_file` fait un
     // `strip`, mais le décodage base64 du fichier chiffré, lui, est strict.
     writeFileSync(chemin, texte);
@@ -293,7 +346,8 @@ export function substituerCredentials(racine, options = {}) {
     substituee: true,
     raison: "aucune-cle",
     paire,
-    dockerignore: reintegrerDansDockerignore(racine, paire),
+    dockerignore: reintegrerDansDockerignore(racine, ...paires),
+    ecartees,
     credentialsScalaires,
   };
 }
@@ -307,20 +361,31 @@ export function substituerCredentials(racine, options = {}) {
  * @returns {string} lignes à afficher, sans saut de ligne final
  */
 export function formaterRapport(resultat) {
-  const { paire } = resultat;
+  const { paire, ecartees } = resultat;
   if (resultat.raison === "fichier") {
-    return `  ${paire.cle} versionné : clé de l'application conservée.`;
+    return `  ${paire.cle} conservée et PUBLIÉE : env_assume_public: nomme ${DEROGATION_CLES}.`;
+  }
+  const lignes = [];
+  if (ecartees.length > 0) {
+    lignes.push(
+      `  ${ecartees.join(", ")} : clé écartée du disque applicatif, qui est public.`,
+      `    Pour la publier malgré tout : env_assume_public: [${DEROGATION_CLES}] dans railsbox.yml.`,
+    );
   }
   if (resultat.raison === "environnement") {
-    return "  RAILS_MASTER_KEY déclaré dans railsbox.yml : clé de l'application conservée.";
+    lignes.push("  RAILS_MASTER_KEY déclaré dans railsbox.yml : clé de l'application conservée.");
+    return lignes.join("\n");
   }
   if (resultat.raison === "desarme") {
-    return `  Substitution désarmée (${KEEP_VARIABLE}) : l'application démarrera sans clé.`;
+    lignes.push(`  Substitution désarmée (${KEEP_VARIABLE}) : l'application démarrera sans clé.`);
+    return lignes.join("\n");
   }
-  const lignes = [
-    `  ${paire.cle} absent : paire JETABLE substituée pour cette construction.`,
+  lignes.push(
+    ecartees.includes(paire.cle)
+      ? "  Paire JETABLE substituée pour cette construction."
+      : `  ${paire.cle} absent : paire JETABLE substituée pour cette construction.`,
     "    Aucun secret réel n'entre dans la sandbox ; les credentials métier non générés vaudront nil.",
-  ];
+  );
   if (resultat.credentialsScalaires?.length) {
     lignes.push(
       `    Credentials scalaires jetables ajoutés : ${resultat.credentialsScalaires.join(", ")}.`,
@@ -334,7 +399,8 @@ export function formaterRapport(resultat) {
 
 // ---------------------------------------------------------------------------
 // Interface en ligne de commande (appelée par build-app-disk.sh)
-//   APP_ENV_MANIFEST=… node credentials-jetables.mjs <contexte-de-construction>
+//   APP_ENV_MANIFEST=… PUBLISH_CREDENTIALS_KEY=0|1 \
+//     node credentials-jetables.mjs <contexte-de-construction>
 // ---------------------------------------------------------------------------
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const racine = process.argv[2];
@@ -345,6 +411,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     const resultat = substituerCredentials(racine, {
       envManifest: process.env.APP_ENV_MANIFEST ?? "",
       keep: process.env[KEEP_VARIABLE] === "1",
+      cleAssumeePublique: process.env.PUBLISH_CREDENTIALS_KEY === "1",
     });
     process.stdout.write(`${formaterRapport(resultat)}\n`);
   }

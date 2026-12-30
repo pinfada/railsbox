@@ -62,6 +62,20 @@ export const REMEDIES = Object.freeze({
     "Chaque entrée de env_assume_public: doit être un nom de variable, écrit comme dans le " +
     "bloc env: (lettres, chiffres et « _ », ne commençant pas par un chiffre). Il n'y a ni " +
     "joker ni dérogation globale : une clé assumée publique se nomme.",
+  "credentials-cle-ecartee":
+    "Rien à faire pour construire. Mais si ce fichier est VERSIONNÉ et qu'une sandbox a déjà " +
+    "été publiée depuis ce dépôt, la clé l'a été avec elle : changez-la, ainsi que chacun des " +
+    "secrets qu'elle déchiffre. Si la démonstration a besoin des vraies valeurs et que vous " +
+    "acceptez de les rendre publiques, nommez la clé : env_assume_public: [RAILS_MASTER_KEY] " +
+    "dans railsbox.yml.",
+  "fichier-env-secret":
+    "Écartez ces fichiers, par la clé exclude: de railsbox.yml ou par une ligne « /.env* » dans " +
+    "le .dockerignore de l'application (Rails la génère depuis 7.1). Le plus souvent rien ne " +
+    "manquera : dotenv ne vit que dans les groupes development et test. Si la sandbox a besoin " +
+    "d'une de ces variables, déclarez-la avec une valeur FACTICE dans le bloc env:. Si les " +
+    "valeurs du fichier sont DÉJÀ factices, nommez les variables : env_assume_public: [MA_CLE], " +
+    "une entrée par clé. Si un vrai secret a déjà été publié par une construction antérieure, " +
+    "changez-le : l'écarter d'ici ne le retire pas des artefacts déjà en ligne.",
   "data-bearing-migration":
     "Déplacez l'amorçage de ces données dans db/seeds.rb : c'est ce que Rails prévoit pour " +
     "les données de référence, et une migration ne les fournit qu'aux bases construites " +
