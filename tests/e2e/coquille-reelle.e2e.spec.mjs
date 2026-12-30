@@ -627,6 +627,69 @@ test.describe("Une distribution privée ne garde ni les valeurs saisies ni les c
     });
   }
 
+  test.describe("sous le worker d'une version antérieure", () => {
+    /**
+     * Installe un worker qui ignore les visites privées, comme ceux d'avant.
+     * L'hébergeur, lui, sert déjà le nouveau.
+     * @param {import("@playwright/test").Page} page
+     */
+    async function installerAncienWorker(page) {
+      const adresse = "**/sw-proxy.js";
+      await page.context().route(adresse, async (route) => {
+        const reponse = await route.fetch();
+        const source = await reponse.text();
+        const ancienne = source.replace("adopterVisite(data.privee)", "undefined");
+        expect(ancienne).not.toBe(source);
+        await route.fulfill({ response: reponse, body: ancienne });
+      });
+      await page.goto("/?coquille=nue");
+      await page.evaluate(async () => {
+        const { serviceWorker } = /** @type {any} */ (globalThis).navigator;
+        await serviceWorker.register("/sw-proxy.js", { type: "module", updateViaCache: "none" });
+        await serviceWorker.ready;
+      });
+      await page.context().unroute(adresse);
+    }
+
+    test("il est remplacé avant de démarrer", async ({ page }) => {
+      await installerAncienWorker(page);
+      await visiter(page, PRIVEE);
+      expect(await garde(page)).toEqual(RIEN);
+      await arreterLeWorker(page);
+      expect(await cookieEnvoye(page)).toBe(COOKIE);
+      await revenir(page, PRIVEE);
+      expect(await cookieEnvoye(page)).toBeNull();
+    });
+
+    test("faute de remplaçant, l'application ne démarre pas", async ({ page }) => {
+      // Le navigateur mettrait le worker à jour de lui-même : on lui cache plutôt
+      // que la visite est privée, ce qui revient à ne jamais la voir confirmée.
+      await page.addInitScript(() => {
+        const { prototype } = /** @type {any} */ (globalThis).MessagePort;
+        const envoyer = prototype.postMessage;
+        prototype.postMessage = function (message, transfert) {
+          if (message?.type === "artifact-config") delete message.privee;
+          envoyer.call(this, message, transfert);
+        };
+      });
+      await servirCoquilleReelle(page.context(), { reponse: { headers: PRIVEE } });
+      await page.goto("/");
+      await expect(journal(page)).toContainText("n'est pas à jour", { timeout: 28_000 });
+      await expect(page.locator("#app-frame")).not.toHaveAttribute("src", /app/);
+      expect(await garde(page)).toEqual(RIEN);
+    });
+
+    test("session perdue en cours de visite : il est remplacé, tout est effacé", async ({
+      page,
+    }) => {
+      await installerAncienWorker(page);
+      await visiter(page, PAGES);
+      await perdreLaSession(page);
+      await expect.poll(() => garde(page)).toEqual(RIEN);
+      expect(await cookieEnvoye(page)).toBe(COOKIE);
+    });
+  });
+
   test("redevenue publique, elle n'enregistre pas les cookies d'avant", async ({ page }) => {
     await visiter(page, PRIVEE);
     await revenir(page, PAGES);

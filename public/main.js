@@ -44,6 +44,10 @@ const V86_CONFIG_URL = new URL("disks/v86-config.json", document.baseURI).href;
 // deux démonstrations publiées sur la même origine ne se bloquent pas.
 const SHELL_PATH = new URL("./", document.baseURI).pathname;
 // Seules adresses où l'objet VM est donné aux outils de développement.
+// Délai laissé au worker pour confirmer une visite privée avant de le mettre à
+// jour, puis avant de renoncer à démarrer.
+const DELAI_CONFIRMATION_MS = 1_000;
+const DELAI_MISE_A_JOUR_MS = 20_000;
 const HOTES_LOCAUX = ["localhost", "127.0.0.1", "[::1]"];
 // Deuxième chance après réparation : l'application vient d'être relancée
 // avec les nouvelles variables, elle doit rebooter (plusieurs minutes).
@@ -369,6 +373,8 @@ let artifactConfig = null;
 // gardé ici en mémoire parce qu'il n'a plus de copie sur le poste. Null sinon.
 /** @type {{ visite: string, bocal: any[] | null } | null} */
 let visitePrivee = null;
+/** Rappelée quand le worker confirme qu'il tient compte de {@link visitePrivee}. */
+let visiteConfirmee = () => {};
 let cookiesNonDeclaresSignales = false;
 let cookiesHorsRacineSignales = false;
 const MAX_LOG_LINES = 800;
@@ -935,7 +941,9 @@ async function bootSelectedEngine() {
   // Avant le refus ci-dessous : une session expirée ou révoquée doit emporter
   // ce qu'une visite antérieure aurait laissé sur ce poste.
   if (interditInstantane(configResponse.status, configResponse.headers)) {
+    const confirmee = workerAJour();
     await Promise.all([neRienGarder([]), effacerCookiesDurables()]);
+    if (configResponse.ok) await confirmee;
   }
   if (!configResponse.ok) {
     throw new Error("v86-config.json introuvable — construisez d'abord la sandbox");
@@ -965,6 +973,7 @@ function onWorkerMessage(event) {
   if (donnees?.type === "artifact-config-request") declarerAuWorker();
   if (donnees?.type === "bocal-prive" && donnees.visite === visitePrivee?.visite) {
     visitePrivee.bocal = donnees.cookies;
+    visiteConfirmee();
   }
   if (donnees?.type === "cookies-document-request") sendDocumentCookies(donnees.id);
   if (donnees?.type === "cookies-document-diagnostic") signalerCookiesHorsRacine();
@@ -995,6 +1004,7 @@ async function traiterSessionExpiree() {
   logLine("Session expirée : lecture de disque retenue, VM suspendue — rien n'est perdu.");
   // Un hébergeur a pu servir la configuration sans rien annoncer. Ce refus, lui,
   // prouve que la distribution est privée.
+  workerAJour().catch((error) => logLine(`[session] ${error.message}`));
   void neRienGarder(null);
   try {
     await vmInstance?.pause?.();
@@ -1029,6 +1039,30 @@ async function neRienGarder(bocal) {
   interdireConservation();
   inspector?.refresh();
   await oublierInstantanes();
+}
+
+/**
+ * Attend que le worker confirme la visite privée. Celui d'une version antérieure
+ * ignore la consigne et continue d'écrire les cookies sur le poste : on le
+ * remplace alors sans attendre que le navigateur y pense.
+ * @returns {Promise<void>} rejetée si aucun worker à jour ne prend la main
+ */
+async function workerAJour() {
+  /** @type {Promise<void>} */
+  const confirmation = new Promise((resolve) => (visiteConfirmee = resolve));
+  const delai = (ms) => new Promise((resolve) => setTimeout(resolve, ms, "delai"));
+  if ((await Promise.race([confirmation, delai(DELAI_CONFIRMATION_MS)])) !== "delai") return;
+  // Le nouveau worker n'a pas de canal : il n'en ouvre un que si on le lui demande.
+  navigator.serviceWorker.addEventListener("controllerchange", demanderCanal);
+  const registration = await navigator.serviceWorker.getRegistration();
+  registration?.update().catch(() => {}); // injoignable : le délai ci-dessous tranche
+  const issue = await Promise.race([confirmation, delai(DELAI_MISE_A_JOUR_MS)]);
+  navigator.serviceWorker.removeEventListener("controllerchange", demanderCanal);
+  if (issue === "delai") {
+    throw new Error(
+      "accès privé, et le Service Worker de cette page n'est pas à jour : rechargez la page",
+    );
+  }
 }
 
 /** Voir shared/bocal-durable.js : le worker le fait aussi, s'il est à jour. */
