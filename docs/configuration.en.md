@@ -458,6 +458,9 @@ better than railsbox where the session belongs.
 > indexedDB.deleteDatabase("railsbox-cookies");
 > ```
 >
+> A private distribution never writes this database: auto-login is attempted
+> every time the page is opened.
+>
 > A visitor discovering a published sandbox is never affected — they arrive
 > without a marker. The trap is reserved for whoever tests several builds at
 > the same address.

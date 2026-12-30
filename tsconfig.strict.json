@@ -23,6 +23,8 @@
     "public/shared/serial-codec.js",
     "public/shared/cookie-jar.js",
     "public/shared/session-privee.js",
+    "public/shared/bocal-durable.js",
+    "public/shared/cookies-prives.js",
     "public/shared/snapshot-parts.js"
   ]
 }

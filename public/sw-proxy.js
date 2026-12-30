@@ -65,6 +65,7 @@ import {
   mergeBrowserCookies,
   parseDocumentCookie,
 } from "./shared/cookie-jar.js";
+import { MAGASIN_BOCAUX, ouvrirBocaux } from "./shared/bocal-durable.js";
 import { RESTAUREE, creerRetentionSession, estRefusDeSession } from "./shared/session-privee.js";
 
 // lib.webworker type `self` en WorkerGlobalScope générique : ce fichier est
@@ -154,8 +155,9 @@ const RETARD = Symbol("retard");
 // (iframe same-origin) peut l'ouvrir. Ce que le dispositif garantit, c'est que
 // `document.cookie` reste vide ; le reste tient au filtre du document coquille
 // sur les messages et au refus des requêtes inter-origine (SECURITY.md).
-const COOKIE_DB_NAME = "railsbox-cookies";
-const COOKIE_STORE = "jars";
+//
+// Dans une distribution privée, la page hôte retient les cookies avant nous
+// (shared/cookies-prives.js) : ce bocal reste vide.
 const COOKIE_KEY = new URL(sw.registration.scope).pathname;
 
 /**
@@ -180,6 +182,7 @@ const COOKIE_KEY = new URL(sw.registration.scope).pathname;
  * @property {Set<string>} warned
  * @property {Promise<void> | null} cookiesRestored
  * @property {Promise<IDBDatabase> | null} cookieDb
+ * @property {boolean} expirationNonDite
  * @property {Set<string>} documentCookieNames
  * @property {ReturnType<typeof parseDocumentCookie>} documentCookies
  * @property {Map<number, (valeur: string) => void>} cookieAsks
@@ -225,6 +228,8 @@ const state = {
   // Service Worker, avant la première requête relayée.
   cookiesRestored: null,
   cookieDb: null, // connexion IndexedDB du bocal, ouverte à la demande
+  // Session expirée, mais aucune coquille n'a pu être prévenue.
+  expirationNonDite: false,
   // Dernier `document.cookie` rapporté par la coquille, et demandes en vol
   // (identifiant -> résolution). L'instantané est ce qui sert quand la réponse
   // tarde : sans lui, un seul à-coup de la page privait de leurs cookies
@@ -335,6 +340,11 @@ async function adopterCanalCoquille(event) {
   // pris : elle ne pouvait ni relâcher ce qu'elle avait mis de côté, ni
   // redemander. C'est ce qui manquait au passage de relais entre onglets.
   port.postMessage({ type: MESSAGE_CANAL_OK });
+  // Sans ce rappel, un worker redémarré juste avant le refus ne prévenait personne.
+  if (state.expirationNonDite && retentionSession.enCours()) {
+    port.postMessage({ type: "session-expiree" });
+  }
+  state.expirationNonDite = false;
   // Une coquille qui vient de (r)établir le canal est prête à répondre : on lui
   // redemande ce que le redémarrage a fait perdre, plutôt que d'attendre que la
   // première requête échoue.
@@ -763,7 +773,7 @@ async function rejouerApresSession(request, refus) {
       "session expirée pendant une lecture de disque — lecture RETENUE, " +
         "la coquille est prévenue (la VM ne perd rien)",
     );
-    notifierCoquilles({ type: "session-expiree" });
+    state.expirationNonDite = !notifierCoquilles({ type: "session-expiree" });
   }
   const issue = await attendre;
   if (issue !== RESTAUREE) return refus;
@@ -776,9 +786,10 @@ async function rejouerApresSession(request, refus) {
  * client same-origin comme un autre, et rien ne justifie de lui apprendre
  * l'état de la session du visiteur.
  * @param {Record<string, unknown>} message
+ * @returns {boolean} faux si aucune coquille n'est joignable pour l'instant
  */
 function notifierCoquilles(message) {
-  demanderALaCoquille(message);
+  return demanderALaCoquille(message);
 }
 
 /**
@@ -1135,8 +1146,14 @@ async function proxyToVm(request, url) {
       // locale, consentement, js-cookie…). Il faut donc l'y ajouter, sans quoi
       // ces cookies-là n'atteindraient plus jamais le serveur.
       cookie: withCookies ? await cookieHeaderFor(url.pathname) : null,
+      // Pour la page, quand c'est elle qui tient les cookies.
+      avecCookies: withCookies,
+      // Sur sa propre requête, elle reprend le bocal entier : chemins, échéances.
+      ...(url.pathname.startsWith(`${APP_PREFIX}/.railsbox/`) && { bocal: cookieJar.snapshot() }),
     };
     const reply = await sendToBridge(bridgePort, descriptor, body);
+    // La page tient désormais les cookies : aucun ne doit atteindre la visite suivante.
+    if (reply.oublier) cookieJar.clear();
     const headers = await harvestCookies(reply.headers, url.pathname, withCookies);
     return buildResponse(reply, headers);
   } catch (error) {
@@ -1342,12 +1359,7 @@ function buildResponse(reply, headers) {
  * @returns {Promise<IDBDatabase>}
  */
 function openCookieDb() {
-  state.cookieDb ??= new Promise((resolve, reject) => {
-    const request = indexedDB.open(COOKIE_DB_NAME, 1);
-    request.onupgradeneeded = () => request.result.createObjectStore(COOKIE_STORE);
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  }).catch((error) => {
+  state.cookieDb ??= ouvrirBocaux().catch((error) => {
     state.cookieDb = null;
     throw error;
   });
@@ -1369,7 +1381,7 @@ async function restoreCookies() {
   try {
     const db = await openCookieDb();
     const saved = await new Promise((resolve, reject) => {
-      const request = db.transaction(COOKIE_STORE).objectStore(COOKIE_STORE).get(COOKIE_KEY);
+      const request = db.transaction(MAGASIN_BOCAUX).objectStore(MAGASIN_BOCAUX).get(COOKIE_KEY);
       request.onsuccess = () => resolve(request.result ?? null);
       request.onerror = () => reject(request.error);
     });
@@ -1387,8 +1399,8 @@ async function persistCookies() {
   try {
     const db = await openCookieDb();
     await new Promise((resolve, reject) => {
-      const transaction = db.transaction(COOKIE_STORE, "readwrite");
-      transaction.objectStore(COOKIE_STORE).put(cookieJar.snapshot(), COOKIE_KEY);
+      const transaction = db.transaction(MAGASIN_BOCAUX, "readwrite");
+      transaction.objectStore(MAGASIN_BOCAUX).put(cookieJar.snapshot(), COOKIE_KEY);
       transaction.oncomplete = () => resolve(undefined);
       transaction.onerror = () => reject(transaction.error);
     });

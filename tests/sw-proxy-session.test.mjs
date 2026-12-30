@@ -466,3 +466,19 @@ test("un artefact HORS configuration est retenu lui aussi", async () => {
     worker.fermer();
   }
 });
+
+test("un refus reçu sans canal est annoncé dès qu'une coquille répond", async () => {
+  // Le navigateur tue le worker inactif. S'il renaît sur une lecture refusée, il
+  // n'a personne à prévenir : la coquille ne saurait jamais que la session est
+  // perdue, et n'effacerait rien.
+  const worker = await chargerWorker({ scope: SCOPE, repondre: () => refus() });
+  worker.poserClients([{ url: `${SCOPE}index.html`, id: "coquille-1" }]);
+  try {
+    worker.requeter(MORCEAU);
+    await new Promise((r) => setTimeout(r, 20));
+    await worker.etablirCanal();
+    assert.deepEqual(notifications(worker), [{ type: "session-expiree" }]);
+  } finally {
+    worker.fermer();
+  }
+});

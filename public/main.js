@@ -2,7 +2,9 @@
 // cross-origin, boot de la VM v86, puis câblage du pont HTTP.
 
 import { createEnvironmentRegistry } from "./shared/env-detector.js";
-import { createEnvironmentDrawer } from "./env-drawer.js";
+import { createEnvironmentDrawer, interdireConservation } from "./env-drawer.js";
+import { ouvrirBocaux, retirerBocal } from "./shared/bocal-durable.js";
+import { creerCookiesPrives } from "./shared/cookies-prives.js";
 import { parseDocumentCookie, serializeCookies } from "./shared/cookie-jar.js";
 import {
   ROLE_PRINCIPAL,
@@ -364,6 +366,19 @@ let election = null;
 // ou l'autre à la page — hors de toute pile d'appel.
 let vmInstance = null;
 let artifactConfig = null;
+// Distribution privée : la page tient les cookies de l'application à la place du
+// worker, qui en garderait une copie sur le poste.
+const cookiesPrives = creerCookiesPrives({
+  racine: SHELL_PATH,
+  retirerCopie: async () => {
+    const db = await ouvrirBocaux();
+    return retirerBocal(db, SHELL_PATH).finally(() => db.close());
+  },
+  cookiesDuDocument: () => parseDocumentCookie(cookiesDeclares()),
+  journal: (ligne) => logLine(ligne),
+});
+// L'hébergeur refuse la sandbox : aucune VM ne viendra dans cette page.
+let sandboxRefusee = false;
 let cookiesNonDeclaresSignales = false;
 let cookiesHorsRacineSignales = false;
 const MAX_LOG_LINES = 800;
@@ -928,8 +943,15 @@ async function bootSelectedEngine() {
   // c'est un mode de cache : le contrat des requêtes simples est préservé.
   const configResponse = await fetch(V86_CONFIG_URL, { cache: "reload" });
   // Avant le refus ci-dessous : une session expirée ou révoquée doit emporter
-  // la copie qu'une visite antérieure aurait laissée sur ce poste.
-  if (interditInstantane(configResponse.status, configResponse.headers)) await oublierInstantanes();
+  // ce qu'une visite antérieure aurait laissé sur ce poste.
+  if (interditInstantane(configResponse.status, configResponse.headers)) {
+    await neRienGarder({ enCours: false });
+    if (!configResponse.ok) {
+      // Le worker survit à cette page : sans pont, il garderait les cookies.
+      sandboxRefusee = true;
+      sendBridgePort(null);
+    }
+  }
   if (!configResponse.ok) {
     throw new Error("v86-config.json introuvable — construisez d'abord la sandbox");
   }
@@ -955,7 +977,10 @@ async function bootSelectedEngine() {
 function onWorkerMessage(event) {
   const donnees = donneesMessage(event);
   if (donnees?.type === "bridge-port-request" && vmInstance) sendBridgePort(vmInstance);
-  if (donnees?.type === "artifact-config-request") declareArtifacts(artifactConfig);
+  if (donnees?.type === "artifact-config-request") {
+    declareArtifacts(artifactConfig);
+    if (sandboxRefusee) sendBridgePort(null);
+  }
   if (donnees?.type === "cookies-document-request") sendDocumentCookies(donnees.id);
   if (donnees?.type === "cookies-document-diagnostic") signalerCookiesHorsRacine();
   if (donnees?.type === "session-expiree") traiterSessionExpiree();
@@ -985,7 +1010,7 @@ async function traiterSessionExpiree() {
   logLine("Session expirée : lecture de disque retenue, VM suspendue — rien n'est perdu.");
   // Un hébergeur a pu servir la configuration sans rien annoncer. Ce refus, lui,
   // prouve que la distribution est privée.
-  void oublierInstantanes();
+  void neRienGarder({ enCours: true });
   try {
     await vmInstance?.pause?.();
   } catch (error) {
@@ -1008,7 +1033,18 @@ async function traiterSessionExpiree() {
   await attendreRetablissement();
 }
 
-/** Distribution privée : aucun instantané ne doit survivre à la session. */
+/**
+ * Distribution privée : rien de ce que le visiteur a saisi ou reçu ne doit
+ * survivre à la session. Cette page le garde en mémoire, le poste non.
+ * @param {{ enCours: boolean }} visite voir shared/cookies-prives.js
+ */
+async function neRienGarder(visite) {
+  interdireConservation();
+  inspector?.refresh();
+  await Promise.all([cookiesPrives.retenir(visite), oublierInstantanes()]);
+}
+
+/** Aucun instantané ne doit survivre à la session. */
 async function oublierInstantanes() {
   const { interdireInstantanes } = await import("./vm/v86-vm.js");
   await interdireInstantanes().catch((error) =>
@@ -1091,6 +1127,11 @@ function reprendreApresSession() {
  * @param {unknown} id identifiant de la demande, à renvoyer tel quel
  */
 function sendDocumentCookies(id) {
+  commander({ type: "cookies-document", id, cookie: cookiesDeclares() });
+}
+
+/** @returns {string} ceux de `document.cookie` que la sandbox a déclarés */
+function cookiesDeclares() {
   const cookies =
     window.location.pathname === SHELL_PATH ? parseDocumentCookie(document.cookie) : [];
   const declared = artifactConfig?.browserCookies;
@@ -1102,7 +1143,7 @@ function sendDocumentCookies(id) {
       "[proxy] Cookies JavaScript non déclarés ignorés. Si Rails en a besoin, déclarez leurs noms dans browser_cookies (railsbox.yml), puis reconstruisez la sandbox.",
     );
   }
-  commander({ type: "cookies-document", id, cookie: serializeCookies(allowed) });
+  return serializeCookies(allowed);
 }
 
 function signalerCookiesHorsRacine() {
@@ -1132,7 +1173,7 @@ function sendBridgePort(vm) {
     if (relais.port) relayToVm(vm, relais.port, donneesMessage(event));
   });
   relais.port = paire.port1;
-  commander({ type: "bridge-port" }, [paire.port2]);
+  if (commander({ type: "bridge-port" }, [paire.port2])) cookiesPrives.pontEnvoye();
 }
 
 // `Reflect.apply` ici pour la même raison que sur le canal de commande, et
@@ -1143,7 +1184,10 @@ async function relayToVm(vm, port, data) {
   if (data?.type !== "http-request") return;
   const { descriptor, body } = data;
   try {
-    const response = await vm.handleHttpRequest(descriptor, body);
+    const response = await cookiesPrives.relayer(descriptor, (requete) => {
+      if (!vm) throw new Error("aucune VM dans cette page");
+      return vm.handleHttpRequest(requete, body);
+    });
     const transfer = response.body ? [response.body] : [];
     APPLIQUER(POSTER_SUR_PORT, port, [
       { type: "http-response", id: descriptor.id, ...response },
