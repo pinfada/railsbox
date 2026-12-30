@@ -6,7 +6,7 @@ downloads a small simulated Linux computer, already switched on, with the
 application running in it. Everything the visitor does stays in their browser.
 
 This page explains the principle first, assuming nothing. The detail comes
-afterwards, under [Going further](#going-further). For the CODE map, see
+afterwards, under [Going further](#going-further). For the code map, see
 [architecture.md](architecture.md).
 
 *Back to the [README](../README.en.md).*
@@ -32,10 +32,12 @@ afterwards, under [Going further](#going-further). For the CODE map, see
 4. **The application appears.** The shell opens it in a frame, under the
    `/app/` address.
 5. **Every click makes a round trip inside the tab.** The Service Worker
-   intercepts the request. Images, stylesheets and scripts are served directly
-   as ordinary files. The rest is passed to the simulated computer over a
-   virtual serial cable, the *bridge*; Rails answers, and the response comes
-   back the same way.
+   intercepts the request. The application's compiled files (stylesheets,
+   scripts, images under `/app/assets/`) are served directly as ordinary
+   files: that is most of a page's traffic. Everything else — the pages
+   themselves, and active documents such as an SVG or HTML file — is passed to
+   the simulated computer over a virtual serial cable, the *bridge*; Rails
+   answers, and the response comes back the same way.
 
 In short:
 
@@ -47,9 +49,8 @@ click in the application
    → response, the same way back
 ```
 
-Who pays for what: the build runs in the maintainer's GitHub Actions, the files
-are served by their GitHub Pages, and the computing is done by the visitor's
-machine.
+No Rails server is involved: the computing is done by the visitor's machine.
+See [Why this model](#why-this-model).
 
 ## Words to know
 
@@ -75,13 +76,18 @@ brings their own server** — their CPU, their memory, their tab. The build runs
 the maintainer's GitHub Actions, the artifacts live on their GitHub Pages, the
 shell is a static page: free, with no paid third-party dependency.
 
-Two consequences that define the project:
+Three consequences that define the project:
 
 - **Per-visitor isolation is a feature, not a limitation.** Everyone gets their
-  own copy; their data never leaves their browser. Nobody can pollute anybody
-  else's trial, and the model is GDPR-compatible by construction. The exact
-  granularity is the browser, not the tab: two tabs of the same browser share
-  one sandbox, of which a single instance runs at a time.
+  own copy, and nobody can pollute anybody else's trial. The simulated machine
+  has no network access: what the visitor types into it goes to no server,
+  which simplifies GDPR compliance. Caveat: this is not an absolute guarantee.
+  The application is displayed in the browser, and one of its scripts can
+  still reach a third party through an image or a navigation; the exact limits
+  are in [`SECURITY.md`](../SECURITY.md).
+- **One browser, one sandbox.** The granularity is the browser, not the tab.
+  If the visitor opens the same sandbox in a second tab, only one boots the
+  machine: the second says so and offers to take over.
 - **The defensible value is the recipe, not the engine.** v86 is open source and
   anyone can reuse it. What compounds is the build chain — the i386 traps already solved, the auto-detection, the base image library — the
   path from a GitHub URL to a sandbox that boots.
