@@ -100,13 +100,35 @@ test("une adresse de l'application n'est jamais prise pour un morceau de disque"
 
 // --- Avec quelle politique une réponse revient --------------------------------
 
-test("un script extrait de l'application revient avec la politique de l'application", async () => {
+test("un script extrait de l'application revient avec sa politique, à toutes ses adresses", async () => {
   // Un worker tient sa politique de la réponse qui porte SON script, jamais de
-  // la page qui le lance : sans elle, il écrit où il veut.
+  // la page qui le lance : sans elle, il écrit où il veut. L'adresse brute de
+  // l'extraction sert le même fichier que l'adresse de l'application.
   const { banc } = await worker(() => new Response("onmessage = () => {}"));
   try {
-    const reponse = await banc.requeter(`${SCOPE}app/assets/atelier-0a1b2c.js`);
-    assert.match(reponse.headers.get("content-security-policy") ?? "", /connect-src 'self'/);
+    for (const adresse of [
+      "app/assets/atelier-0a1b2c.js",
+      "disks/assets/atelier-0a1b2c.js",
+      "disks/appstatic/atelier.js",
+    ]) {
+      const reponse = await banc.requeter(`${SCOPE}${adresse}`);
+      const politique = reponse?.headers.get("content-security-policy") ?? "aucune";
+      assert.match(politique, /connect-src 'self'/, adresse);
+    }
+  } finally {
+    banc.fermer();
+  }
+});
+
+test("une extraction illisible n'est pas rendue sans politique", async () => {
+  // Une redirection fait échouer la première lecture. Un repli qui la suivrait
+  // rendrait le fichier tel quel.
+  const { banc } = await worker(() => {
+    throw new TypeError("redirection refusée");
+  });
+  try {
+    assert.equal((await banc.requeter(`${SCOPE}disks/assets/atelier-0a1b2c.js`)).status, 404);
+    assert.equal(banc.requetesReseau.length, 1);
   } finally {
     banc.fermer();
   }

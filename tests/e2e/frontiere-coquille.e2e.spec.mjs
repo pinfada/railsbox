@@ -494,12 +494,17 @@ test("un worker de l'application ne peut pas écrire à un tiers", async ({ page
       cadre.src = "/app/piege";
       vue.document.body.append(cadre);
       await new Promise((resoudre) => cadre.addEventListener("load", resoudre));
-      const atelier = new cadre.contentWindow.Worker("/app/atelier.js");
-      atelier.postMessage(adresse);
-      return new Promise((resoudre, rejeter) => {
-        atelier.onmessage = (recu) => resoudre(recu.data);
-        atelier.onerror = () => rejeter(new Error("le worker n'a pas démarré"));
-      });
+      const lancer = () =>
+        new Promise((resoudre, rejeter) => {
+          const atelier = new cadre.contentWindow.Worker("/app/atelier.js");
+          atelier.onmessage = (recu) => resoudre(recu.data);
+          atelier.onerror = () => rejeter(new Error("le worker n'a pas démarré"));
+          atelier.postMessage(adresse);
+        });
+      // Un seul réessai : sous charge, Chromium refuse parfois le script d'un
+      // worker (ERR_BLOCKED_BY_RESPONSE) que la relecture accepte. Mesuré deux
+      // fois sur 250, et déjà avant que ce script ne porte notre politique.
+      return lancer().catch(lancer);
     }, `http://localhost:${port}/fuite?secret=1`);
     expect(verdict, "il joint Rails, pas le tiers").toEqual({ maison: 200, tiers: "refusé" });
     expect(recues, "et rien n'est parti").toEqual([]);
