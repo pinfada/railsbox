@@ -230,12 +230,9 @@ your key files as well as a `RAILS_MASTER_KEY` declared in `env:`:
 env_assume_public: [RAILS_MASTER_KEY]
 ```
 
-To observe the original behaviour, disarm the substitution:
-
-```yaml
-env:
-  RAILSBOX_KEEP_CREDENTIALS: "1"
-```
+That is the only opt-out. A variable in the `env:` block only reaches your
+application, not the tool that makes the throwaway pair:
+`RAILSBOX_KEEP_CREDENTIALS`, which this page used to suggest there, has no effect.
 
 > **If your `.dockerignore` excludes the key, keep that line.** Rails has
 > generated one since 7.1 (`/config/master.key`), railsbox keeps your

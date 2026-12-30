@@ -63,7 +63,11 @@ import { DEROGATION_CLES, clesDeCredentials } from "../detect/fichiers-secrets.m
 /** Environnement Rails de la sandbox : le disque est bâti et démarre en production. */
 export const ENV_SANDBOX = "production";
 
-/** Variable d'environnement qui désarme la substitution. */
+/**
+ * Variable d'environnement DE LA CONSTRUCTION qui désarme la substitution, pour
+ * un essai local. Le bloc `env:` de railsbox.yml ne l'atteint pas : la dérogation
+ * offerte aux mainteneurs est `env_assume_public: [RAILS_MASTER_KEY]`.
+ */
 export const KEEP_VARIABLE = "RAILSBOX_KEEP_CREDENTIALS";
 
 /** Ligne posée dans le .dockerignore : sert aussi de garde d'idempotence. */

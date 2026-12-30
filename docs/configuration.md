@@ -250,12 +250,9 @@ quelle autre — la dérogation vaut pour vos fichiers de clé comme pour un
 env_assume_public: [RAILS_MASTER_KEY]
 ```
 
-Pour observer le comportement d'origine, désarmez la substitution :
-
-```yaml
-env:
-  RAILSBOX_KEEP_CREDENTIALS: "1"
-```
+C'est la seule dérogation. Une variable du bloc `env:` n'atteint que votre
+application, pas l'outil qui fabrique la paire jetable :
+`RAILSBOX_KEEP_CREDENTIALS`, que cette page y proposait, y est sans effet.
 
 > **Si votre `.dockerignore` exclut la clé, conservez cette ligne.** Rails en
 > génère une depuis 7.1 (`/config/master.key`), railsbox conserve le
