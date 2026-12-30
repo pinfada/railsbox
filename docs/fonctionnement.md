@@ -8,7 +8,7 @@ dans son navigateur.
 
 Cette page explique d'abord le principe, sans rien supposer. Le détail vient
 ensuite, sous [Pour aller plus loin](#pour-aller-plus-loin). Pour la carte du
-CODE, voir [architecture.md](architecture.md).
+code, voir [architecture.md](architecture.md).
 
 *Retour au [README](../README.md).*
 
@@ -34,10 +34,12 @@ CODE, voir [architecture.md](architecture.md).
 4. **L'application s'affiche.** La coquille l'ouvre dans un cadre, sous
    l'adresse `/app/`.
 5. **Chaque clic fait un aller-retour dans l'onglet.** Le Service Worker
-   intercepte la requête. Les images, feuilles de style et scripts sont servis
-   directement comme des fichiers ordinaires. Le reste est transmis à
-   l'ordinateur simulé par un câble série virtuel, le *pont* ; Rails répond, et
-   la réponse revient par le même chemin.
+   intercepte la requête. Les fichiers compilés de l'application (feuilles de
+   style, scripts, images sous `/app/assets/`) sont servis directement comme
+   des fichiers ordinaires : c'est l'essentiel du trafic d'une page. Tout le
+   reste — les pages elles-mêmes, et les documents actifs comme un fichier SVG
+   ou HTML — est transmis à l'ordinateur simulé par un câble série virtuel, le
+   *pont* ; Rails répond, et la réponse revient par le même chemin.
 
 En résumé :
 
@@ -49,9 +51,8 @@ clic dans l'application
    → réponse, par le même chemin
 ```
 
-Qui paie quoi : la construction tourne dans les GitHub Actions du mainteneur,
-les fichiers sont servis par ses GitHub Pages, et le calcul est fait par la
-machine du visiteur.
+Aucun serveur Rails n'intervient : le calcul est fait par la machine du
+visiteur. Voir [Pourquoi ce modèle](#pourquoi-ce-modèle).
 
 ## Les mots à connaître
 
@@ -78,14 +79,18 @@ serveur** — son processeur, sa mémoire, son onglet. Le build tourne dans les
 GitHub Actions du mainteneur, les artefacts vivent sur ses GitHub Pages, la
 coquille est une page statique : gratuit, sans dépendance tierce payante.
 
-Deux conséquences qui définissent le projet :
+Trois conséquences qui définissent le projet :
 
 - **L'isolement par visiteur est une qualité, pas une limite.** Chaque personne
-  reçoit sa copie ; ses données ne quittent jamais son navigateur. Personne ne
-  peut polluer l'essai d'un autre, et le modèle est compatible RGPD par
-  construction. La granularité exacte est le navigateur, pas l'onglet : deux
-  onglets d'un même navigateur partagent une sandbox, dont une seule instance
-  tourne à la fois.
+  reçoit sa copie, et personne ne peut polluer l'essai d'un autre. La machine
+  simulée n'a aucun accès réseau : ce que le visiteur y saisit ne part vers
+  aucun serveur, ce qui simplifie la conformité RGPD. Réserve : ce n'est pas
+  une garantie absolue. L'application s'affiche dans le navigateur, et un de
+  ses scripts peut encore joindre un tiers par une image ou une navigation ;
+  les limites exactes sont dans [`SECURITY.md`](../SECURITY.md).
+- **Un navigateur, une sandbox.** La granularité est le navigateur, pas
+  l'onglet. Si le visiteur ouvre la même sandbox dans un second onglet, un seul
+  démarre la machine : le second l'annonce et propose de reprendre la main.
 - **La valeur défendable est la recette, pas le moteur.** v86 est open source,
   réutilisable par quiconque. Ce qui se capitalise, c'est la chaîne de
   construction — les pièges i386 déjà résolus, l'auto-détection, la bibliothèque
