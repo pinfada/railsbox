@@ -1150,6 +1150,8 @@ async function proxyToVm(request, url) {
       avecCookies: withCookies,
     };
     const reply = await sendToBridge(bridgePort, descriptor, body);
+    // La page tient désormais les cookies : aucun ne doit atteindre la visite suivante.
+    if (reply.oublier) cookieJar.clear();
     const headers = await harvestCookies(reply.headers, url.pathname, withCookies);
     return buildResponse(reply, headers);
   } catch (error) {

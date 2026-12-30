@@ -653,11 +653,14 @@ test.describe("Une distribution privée ne garde ni les valeurs saisies ni les c
     expect(await garde(page)).toEqual(RIEN);
   });
 
-  test("session perdue alors que le poste refusait d'écrire : elle continue", async ({
+  test("session perdue alors que le poste refusait d'écrire : elle continue, sans passer à la visite suivante", async ({
     page,
     context,
   }) => {
-    await servirCoquilleReelle(context, { cookiePose: COOKIE, reponse: { headers: PAGES } });
+    await servirCoquilleReelle(context, {
+      cookiePose: `${COOKIE}; Path=/app`,
+      reponse: { headers: PAGES },
+    });
     await page.goto("/");
     // Avant le premier cookie : le worker ne l'aura jamais qu'en mémoire.
     const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
@@ -675,6 +678,12 @@ test.describe("Une distribution privée ne garde ni les valeurs saisies ni les c
     expect((await garde(page)).cookies, "témoin").toBe(false);
     await perdreLaSession(page);
     expect(await cookieEnvoye(page)).toBe(COOKIE);
+
+    await context.unroute("**/disks/coquille-reelle-0-4096.ext2.zst");
+    await servirCoquilleReelle(context, { reponse: { headers: PAGES } });
+    await page.reload();
+    await attendreApplication(page);
+    expect(await cookieEnvoye(page)).toBeNull();
   });
 
   // Le worker survit au rechargement avec ce qu'il a en mémoire. Un hébergeur qui

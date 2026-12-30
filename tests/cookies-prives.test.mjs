@@ -65,44 +65,126 @@ test("seules les requêtes que la page a émises lui sont réservées", async ()
   assert.equal(vues.length, 1, "la VM la reçoit");
 });
 
-for (const [cas, copie, entete, attendu] of /** @type {const} */ ([
+/**
+ * Une page et son worker, qui joint `tenu` à chaque requête de la page.
+ * @param {import("node:test").TestContext} t
+ * @param {{ copie?: any[] | null, tenu?: string | null, racine?: string }} options
+ */
+function visite(t, { copie = null, tenu = null, racine = "/" }) {
+  let enPlace = copie;
+  /** @type {any[]} */
+  const reponses = [];
+  const cookies = creerCookiesPrives({
+    racine,
+    retirerCopie: async () => {
+      const retiree = enPlace;
+      enPlace = null;
+      return retiree;
+    },
+    cookiesDuDocument: () => [{ name: "fuseau", value: "Paris", path: "/" }],
+    journal: () => {},
+  });
+  t.mock.method(globalThis, "fetch", async (/** @type {string} */ path) => {
+    const reponse = await cookies.relayer({ path, cookie: tenu }, () => {
+      throw new Error("la VM n'a pas à la voir");
+    });
+    reponses.push(reponse);
+    return { status: reponse.status };
+  });
+  return {
+    reponses,
+    /**
+     * @param {string[]} [poses] `Set-Cookie` de la réponse
+     * @param {string} [path]
+     * @returns {Promise<string | null | undefined>} l'en-tête reçu par la VM
+     */
+    async demander(poses = [], path = `${racine}app/page`) {
+      let recu;
+      await cookies.relayer({ path }, async ({ cookie }) => {
+        recu = cookie;
+        return { ...REPONSE, headers: poses.map((pose) => ["set-cookie", pose]) };
+      });
+      return recu;
+    },
+    async perdreLaSession() {
+      await cookies.retenir({ enCours: true });
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    },
+  };
+}
+
+const ecrit = (name, value, reste = {}) => ({ name, value, path: "/", expiresAt: null, ...reste });
+
+for (const [cas, copie, tenu, attendu] of /** @type {const} */ ([
   ["absente : l'en-tête du worker suffit", null, "s=memoire; fuseau=Paris", "s=memoire"],
-  ["en retard : la valeur du worker l'emporte", ["s", "disque"], "s=memoire", "s=memoire"],
-  ["seule, worker redémarré : elle est reprise", ["s", "disque"], null, "s=disque"],
-  ["avec un cookie effacé depuis : il ne revient pas", ["vieux", "x"], "s=memoire", "s=memoire"],
+  ["en retard : la valeur du worker l'emporte", ecrit("s", "disque"), "s=memoire", "s=memoire"],
+  ["seule, worker redémarré : elle est reprise", ecrit("s", "disque"), null, "s=disque"],
+  ["avec un cookie effacé depuis", ecrit("vieux", "x"), "s=memoire", "s=memoire"],
 ])) {
   test(`session perdue en cours de visite, copie du poste ${cas}`, async (t) => {
-    /** @type {any} */
-    let enPlace = copie && [{ name: copie[0], value: copie[1], path: "/", expiresAt: null }];
-    const cookies = creerCookiesPrives({
-      racine: "/",
-      retirerCopie: async () => {
-        const retiree = enPlace;
-        enPlace = null;
-        return retiree;
-      },
-      cookiesDuDocument: () => [{ name: "fuseau", value: "Paris", path: "/" }],
-      journal: () => {},
-    });
-    /** @type {string[]} */
-    const oublies = [];
-    // Le worker : il joint ce qu'il tient à la requête de la page.
-    t.mock.method(globalThis, "fetch", async (/** @type {string} */ path) => {
-      const { status, headers } = await cookies.relayer({ path, cookie: entete }, () => {
-        throw new Error("la VM n'a pas à la voir");
-      });
-      oublies.push(...headers.map(([, valeur]) => valeur.split("=")[0]));
-      return { status };
-    });
-    await cookies.retenir({ enCours: true });
-    /** @type {any} */
-    let recu;
-    await cookies.relayer({ path: "/app/" }, async ({ cookie }) => {
-      recu = cookie;
-      return REPONSE;
-    });
-    assert.equal(recu, `${attendu}; fuseau=Paris`);
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    assert.ok(oublies.includes(copie?.[0] ?? "s"), "le worker les oublie");
+    const page = visite(t, { copie: copie && [copie], tenu });
+    await page.perdreLaSession();
+    assert.equal(await page.demander(), `${attendu}; fuseau=Paris`);
   });
 }
+
+test("un cookie renouvelé ne garde pas l'échéance de sa copie", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000 });
+  const page = visite(t, { copie: [ecrit("s", "avant", { expiresAt: 2_000 })], tenu: "s=apres" });
+  await page.demander(["s=apres; Path=/"]);
+  t.mock.timers.setTime(5_000);
+  await page.perdreLaSession();
+  assert.equal(await page.demander(), "s=apres; fuseau=Paris");
+});
+
+test("une échéance se compte depuis la réponse, pas depuis la perte de la session", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000 });
+  const page = visite(t, {});
+  await page.demander(["bref=1; Path=/; Max-Age=2", "long=1; Path=/; Max-Age=60"]);
+  t.mock.timers.setTime(5_000);
+  await page.perdreLaSession();
+  assert.equal(await page.demander(), "long=1; fuseau=Paris");
+});
+
+test("un cookie effacé pendant la visite ne revient pas de la copie", async (t) => {
+  const page = visite(t, { copie: [ecrit("s", "x", { path: "/app" })] });
+  await page.demander(["s=; Path=/app; Max-Age=0"]);
+  await page.perdreLaSession();
+  assert.equal(await page.demander(), "fuseau=Paris");
+});
+
+test("chaque cookie garde son chemin", async (t) => {
+  const page = visite(t, { tenu: "s=1" });
+  await page.demander(["s=1; Path=/app", "a=1; Path=/app/admin"]);
+  await page.perdreLaSession();
+  assert.equal(await page.demander([], "/app/admin"), "a=1; s=1; fuseau=Paris");
+  assert.equal(await page.demander(), "s=1; fuseau=Paris");
+});
+
+test("un même nom à deux chemins reste deux cookies", async (t) => {
+  const page = visite(t, { tenu: "s=1; s=1" });
+  await page.demander(["s=1; Path=/", "s=1; Path=/app"]);
+  await page.perdreLaSession();
+  assert.equal(await page.demander(["s=; Path=/app; Max-Age=0"]), "s=1; s=1; fuseau=Paris");
+  assert.equal(await page.demander(), "s=1; fuseau=Paris");
+});
+
+test("une copie du poste abîmée n'arrête pas l'application", async (t) => {
+  const page = visite(t, { copie: [null, { name: "x" }, ecrit("a", "1; b=2"), ecrit("s", "1")] });
+  await page.perdreLaSession();
+  assert.equal(await page.demander(), "s=1; fuseau=Paris");
+});
+
+test("le worker oublie tout, à tous les chemins d'où un cookie a pu lui venir", async (t) => {
+  const page = visite(t, { racine: "/demo/", tenu: "s=1" });
+  await page.demander(["a=1; Path=/demo/app/admin"], "/demo/app/x");
+  await page.perdreLaSession();
+  const { oublier, headers } = page.reponses.at(-1);
+  assert.equal(oublier, true, "un worker à jour vide son bocal");
+  // Une version antérieure ignore ce champ : il lui faut un effacement par chemin.
+  const valeurs = headers.map(([, valeur]) => valeur);
+  for (const path of ["/", "/demo", "/demo/", "/demo/app", "/demo/app/"]) {
+    assert.ok(valeurs.includes(`s=; Path=${path}; Max-Age=0`), path);
+  }
+  assert.ok(valeurs.includes("a=; Path=/demo/app/admin; Max-Age=0"));
+});
