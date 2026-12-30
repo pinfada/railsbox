@@ -206,11 +206,21 @@ PREUVE
 # Ruby exact demandé (les dépôts bookworm i386 ne fournissent que ruby 3.1),
 # compilé depuis les sources. C'est de loin la couche la plus coûteuse : elle
 # ne dépend d'aucun réglage applicatif, donc partagée par toutes les apps.
+# L'empreinte vient de ruby-sha256.txt, relevé sur ruby-lang.org : le serveur
+# qui sert l'archive ne peut pas être le seul à dire qu'elle est intacte.
 ARG RUBY_VERSION
-RUN set -eu; \
+RUN --mount=type=bind,source=ruby-sha256.txt,target=/mnt/ruby-sha256.txt \
+    set -eu; \
+    archive="ruby-${RUBY_VERSION}.tar.gz"; \
+    grep -F "  ${archive}" /mnt/ruby-sha256.txt > /tmp/ruby.sha256 || { \
+      echo "✗ Ruby ${RUBY_VERSION} : empreinte absente de base/ruby-sha256.txt." >&2; \
+      echo "  Ajoutez celle que publie https://www.ruby-lang.org/en/downloads/releases/" >&2; \
+      exit 1; \
+    }; \
     series="$(echo "$RUBY_VERSION" | cut -d. -f1,2)"; \
-    curl -fsSL "https://cache.ruby-lang.org/pub/ruby/${series}/ruby-${RUBY_VERSION}.tar.gz" -o /tmp/ruby.tar.gz \
-    && tar -xzf /tmp/ruby.tar.gz -C /tmp \
+    curl -fsSL "https://cache.ruby-lang.org/pub/ruby/${series}/${archive}" -o "/tmp/${archive}" \
+    && (cd /tmp/ && sha256sum -c ruby.sha256) \
+    && tar -xzf "/tmp/${archive}" -C /tmp \
     && cd "/tmp/ruby-${RUBY_VERSION}" \
     && ./configure --disable-install-doc \
     && make -j"$(nproc)" \

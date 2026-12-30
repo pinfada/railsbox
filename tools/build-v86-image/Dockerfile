@@ -14,7 +14,8 @@
 #     (v86 boote le bzImage directement, sans bootloader).
 #
 # Contexte de build attendu : la racine de l'application Rails.
-#   docker build --platform linux/386 -f <ce fichier> --build-arg … -t <tag> <app>
+#   docker build --platform linux/386 -f <ce fichier> --build-arg … -t <tag> \
+#     --build-context railsbox-base=<dossier base/ voisin de ce fichier> <app>
 
 ARG RUBY_VERSION=3.3.10
 ARG BUN_ASSETS=0
@@ -208,12 +209,21 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && update-initramfs -u -k all
 
 # Ruby exact demandé par l'application, compilé depuis les sources : les
-# dépôts bookworm i386 ne fournissent que ruby 3.1.
+# dépôts bookworm i386 ne fournissent que ruby 3.1. Archive contrôlée comme dans
+# base/Dockerfile, contre la même table.
 ARG RUBY_VERSION
-RUN set -eu; \
+RUN --mount=type=bind,from=railsbox-base,source=ruby-sha256.txt,target=/mnt/ruby-sha256.txt \
+    set -eu; \
+    archive="ruby-${RUBY_VERSION}.tar.gz"; \
+    grep -F "  ${archive}" /mnt/ruby-sha256.txt > /tmp/ruby.sha256 || { \
+      echo "✗ Ruby ${RUBY_VERSION} : empreinte absente de base/ruby-sha256.txt." >&2; \
+      echo "  Ajoutez celle que publie https://www.ruby-lang.org/en/downloads/releases/" >&2; \
+      exit 1; \
+    }; \
     series="$(echo "$RUBY_VERSION" | cut -d. -f1,2)"; \
-    curl -fsSL "https://cache.ruby-lang.org/pub/ruby/${series}/ruby-${RUBY_VERSION}.tar.gz" -o /tmp/ruby.tar.gz \
-    && tar -xzf /tmp/ruby.tar.gz -C /tmp \
+    curl -fsSL "https://cache.ruby-lang.org/pub/ruby/${series}/${archive}" -o "/tmp/${archive}" \
+    && (cd /tmp/ && sha256sum -c ruby.sha256) \
+    && tar -xzf "/tmp/${archive}" -C /tmp \
     && cd "/tmp/ruby-${RUBY_VERSION}" \
     && ./configure --disable-install-doc \
     && make -j"$(nproc)" \

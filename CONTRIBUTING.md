@@ -252,6 +252,10 @@ qui les épinglent.
 ([`publier-base.yml`](.github/workflows/publier-base.yml)), déclenché à la main,
 ~4 min sur un runner. Avant de publier, il vérifie — et refuse si l'un échoue :
 
+- l'archive de Ruby a l'empreinte inscrite dans
+  [`ruby-sha256.txt`](tools/build-v86-image/base/ruby-sha256.txt) — une version
+  nouvelle s'y ajoute d'abord, depuis
+  [ruby-lang.org](https://www.ruby-lang.org/en/downloads/releases/) ;
 - `RUBY_PLATFORM` vaut bien `i686-linux` et le binaire est de l'ELF32 / Intel
   80386 (sans la personnalité `linux32`, Ruby s'étiquette
   `x86_64-linux-x32`, une plateforme fantôme qui fausse la résolution de

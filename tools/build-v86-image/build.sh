@@ -152,6 +152,7 @@ echo "  seed : ${SEED_COMMAND:-aucun}"
 IMAGE_TAG="railsbox-$NAME"
 echo "→ Build Docker i386 (long au premier passage : compilation de Ruby $RUBY_VERSION)…"
 docker build --platform linux/386 $NO_CACHE -f "$SCRIPT_DIR/Dockerfile" -t "$IMAGE_TAG" \
+  --build-context "railsbox-base=$SCRIPT_DIR/base" \
   --build-arg "APP_NAME=$NAME" \
   --build-arg "RUBY_VERSION=$RUBY_VERSION" \
   --build-arg "DATABASE=$DATABASE" \

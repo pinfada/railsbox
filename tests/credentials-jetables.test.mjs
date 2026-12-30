@@ -20,7 +20,7 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { createDecipheriv } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -292,6 +292,58 @@ test("la paire est écrite dans le contexte, jamais à travers un lien", async (
   const cle = await readFile(join(racine, "config/master.key"), "utf8");
   const contenu = await readFile(join(racine, "config/credentials.yml.enc"), "utf8");
   assert.match(dechiffrerCommeRails(contenu, cle), /^secret_key_base: /m);
+});
+
+for (const [lien, fichiers, dansLeContexte] of /** @type {const} */ ([
+  ["config", { "credentials.yml.enc": "les vrais" }, {}],
+  ["config/credentials", { "production.yml.enc": "les vrais" }, { "config/application.rb": "" }],
+  [".dockerignore", { regles: "/config/master.key\n" }, { "config/application.rb": "" }],
+])) {
+  test(`rien ne s'écrit à travers ${lien} s'il mène hors du contexte`, async () => {
+    // En construction locale, le lien mène au vrai dossier du mainteneur : y
+    // écrire détruirait ses credentials, sans copie.
+    const ailleurs = await contexte(fichiers);
+    const racine = await contexte(dansLeContexte);
+    const cible = lien === ".dockerignore" ? join(ailleurs, "regles") : ailleurs;
+    await symlink(cible, join(racine, lien));
+
+    assert.throws(() => substituerCredentials(racine), {
+      message: new RegExp(`^${lien.replace(".", "\\.")} mène hors de l'application`),
+    });
+    const [[nom, contenu]] = Object.entries(fichiers);
+    assert.deepEqual(await readdir(ailleurs), [nom], "aucun fichier ajouté");
+    assert.equal(await readFile(join(ailleurs, nom), "utf8"), contenu);
+  });
+}
+
+test("un lien qui reste dans le contexte est suivi", async () => {
+  const racine = await contexte({
+    "partage/production.yml.enc": "illisible sans sa clé",
+    "partage/regles": "/config/credentials/*.key\n",
+    "config/application.rb": "",
+  });
+  await symlink("../partage", join(racine, "config/credentials"));
+  await symlink("partage/regles", join(racine, ".dockerignore"));
+  const { substituee, dockerignore } = substituerCredentials(racine);
+  assert.deepEqual({ substituee, dockerignore }, { substituee: true, dockerignore: true });
+  const cle = await readFile(join(racine, "partage/production.key"), "utf8");
+  const contenu = await readFile(join(racine, "partage/production.yml.enc"), "utf8");
+  assert.match(dechiffrerCommeRails(contenu, cle), /^secret_key_base: /m);
+});
+
+test("la construction s'arrête en nommant le lien, sans trace de pile", async () => {
+  const ailleurs = await contexte({ "credentials.yml.enc": "les vrais" });
+  const racine = await contexte();
+  await symlink(ailleurs, join(racine, "config"));
+  const { status, stdout, stderr } = spawnSync(
+    process.execPath,
+    ["tools/build-v86-image/credentials-jetables.mjs", racine],
+    { cwd: RACINE_DEPOT, encoding: "utf8" },
+  );
+  assert.equal(status, 1);
+  assert.equal(stdout, "");
+  assert.match(stderr, /^✗ config mène hors de l'application/);
+  assert.doesNotMatch(stderr, /\n\s+at /);
 });
 
 test("la construction transmet la dérogation, et rien d'autre ne l'ouvre", async () => {
