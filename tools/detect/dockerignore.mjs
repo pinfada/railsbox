@@ -70,7 +70,7 @@ function cheminCorrespond(motif, chemin) {
 export function ecarteParDockerignore(source, chemin) {
   const segments = chemin.split("/");
   let ecarte = false;
-  for (const ligne of (source ?? "").split(/\r?\n/)) {
+  for (const ligne of (source ?? "").replace(/^\uFEFF/, "").split(/\r?\n/)) {
     if (ligne.startsWith("#")) continue;
     const regle = ligne.trim();
     const negation = regle.startsWith("!");
@@ -79,7 +79,8 @@ export function ecarteParDockerignore(source, chemin) {
       .split("/")
       .filter((segment) => segment !== "" && segment !== ".");
     if (motif.length === 0) continue;
-    const illisible = motif.some((segment) => ILLISIBLE.test(segment));
+    // Docker ne retire cette marque qu'en tête de fichier ; `trim()`, partout.
+    const illisible = ligne.includes("\uFEFF") || motif.some((segment) => ILLISIBLE.test(segment));
     if (illisible ? negation : cheminCorrespond(motif, segments)) ecarte = !negation;
   }
   return ecarte;

@@ -79,6 +79,22 @@ test("un motif que l'on ne sait pas relire ne vaut jamais exclusion", () => {
   }
 });
 
+test("une marque d'ordre des octets n'est retirée qu'en tête de fichier, comme chez Docker", () => {
+  // Deux fichiers collés bout à bout : Docker garde la marque du second, et sa
+  // première règle ne désigne plus rien. Le `.env` part alors sur le disque.
+  const BOM = "\uFEFF";
+  assert.equal(ecarteParDockerignore(`${BOM}/.env*\n`, ".env"), true);
+  assert.equal(ecarteParDockerignore(`${BOM}!.env\n`, ".env"), false);
+  for (const regle of [`${BOM}/.env*`, `/${BOM}.env*`, `/.env*${BOM}`, `${BOM}*`, `${BOM}**`]) {
+    assert.equal(ecarteParDockerignore(`/log/*\n${regle}\n`, ".env"), false, JSON.stringify(regle));
+  }
+  assert.equal(ecarteParDockerignore(`${BOM}${BOM}/.env*`, ".env"), false, "une seule est retirée");
+  // Une réintégration illisible, elle, est présumée agir : dans le doute, livré.
+  assert.equal(ecarteParDockerignore(`.env\n!${BOM}.env`, ".env"), false);
+  // Et la marque ne condamne que sa ligne.
+  assert.equal(ecarteParDockerignore(`/log/*\n${BOM}# suite\n/.env*\n`, ".env"), true);
+});
+
 test("un motif hostile ne fige pas l'analyse", () => {
   // Le motif ET le nom du fichier viennent du dépôt tiers : une expression
   // rationnelle à rebours y passerait des heures.
