@@ -105,14 +105,17 @@ test("prepareProxyHeaders ajoute SA CSP même quand l'application en pose une", 
   assert.ok(csp.includes("connect-src 'self'"), "celle du proxy s'y ajoute");
 });
 
-test("prepareProxyHeaders n'impose pas de CSP aux réponses non-HTML", () => {
-  const headers = prepareProxyHeaders([["content-type", "application/json"]], SELF);
-  assert.equal(headers.get("content-security-policy"), null);
-});
-
-test("prepareProxyHeaders protège un SVG ouvert comme document", () => {
-  const headers = prepareProxyHeaders([["content-type", "image/svg+xml"]], SELF, "/", true);
-  assert.match(headers.get("content-security-policy") ?? "", /frame-ancestors 'self'/);
+test("prepareProxyHeaders applique la CSP à TOUTE réponse, pas au seul HTML", () => {
+  // Ce test affirmait l'inverse : rien sur ce qui n'est pas du HTML. Or un SVG
+  // ouvert comme document exécute ses scripts, et un worker n'obéit qu'à la
+  // politique de la réponse qui porte le sien. Une réponse sans type annoncé
+  // est interprétée par le navigateur : elle ne doit pas y échapper non plus.
+  for (const type of ["image/svg+xml", "text/javascript", "application/json", null]) {
+    const headers = prepareProxyHeaders(type === null ? [] : [["content-type", type]], SELF);
+    const csp = headers.get("content-security-policy") ?? "";
+    assert.match(csp, /connect-src 'self'/, `aucune politique sur ${type}`);
+    assert.match(csp, /frame-ancestors 'self'/, `encadrement ouvert sur ${type}`);
+  }
 });
 
 test("prepareProxyHeaders tolère l'absence d'en-têtes", () => {

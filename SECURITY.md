@@ -38,10 +38,14 @@ dans sa propre VM. En conséquence :
   phase 2) : ce jour-là, les clés devront redescendre au niveau du disque
   applicatif.
 - Les valeurs saisies dans l'inspecteur d'environnement sont stockées dans le
-  navigateur du visiteur (localStorage, et l'instantané IndexedDB capture
-  l'état de la VM). Elles ne quittent jamais sa machine — mais quiconque a
-  accès à ce navigateur peut les lire. L'option « conserver sur ce
-  navigateur » peut être décochée pour un usage en session seule.
+  navigateur du visiteur : dans `localStorage`, sous une clé propre à la
+  sandbox, et dans l'instantané IndexedDB quand il est pris après leur saisie.
+  Elles ne quittent jamais sa machine — mais quiconque a accès à ce navigateur
+  peut les lire, comme toute page de la même origine. La clé par sandbox évite
+  qu'une valeur parte dans la VM d'une autre sandbox ; ce n'est pas un
+  cloisonnement. Décocher « Conserver les valeurs sur ce navigateur » efface la
+  clé **et** tout instantané qui peut contenir ces valeurs : elles ne vivent
+  plus que dans la page ouverte.
 - **Le bocal à cookies du proxy est persisté en IndexedDB** (base
   `railsbox-cookies`, une entrée par racine de publication) : sans cela, la
   mort du Service Worker — que le navigateur provoque dès qu'il est inactif —
@@ -62,17 +66,63 @@ dans sa propre VM. En conséquence :
 | Contenu VM → HTML de la page hôte | échappement systématique (`escapeHtml`, pages d'erreur) |
 | Requêtes iframe → VM | validation stricte (`request-codec.js`) : méthodes en liste blanche, chemins filtrés, en-têtes hop-by-hop retirés, aucune interpolation shell |
 | Application ↔ page hôte | iframe `sandbox` (pas de navigation du parent, pas de popups) |
-| XSS dans l'application → exfiltration réseau | CSP **toujours** ajoutée aux documents `/app` proxifiés (`connect-src 'self'`, `form-action 'self'`) — fetch/XHR/beacon et formulaires vers des tiers sont bloqués. Une politique posée par l'application n'y substitue pas la nôtre : les deux s'appliquent conjointement. **Canal résiduel assumé** : `img-src` reste large (fonds de carte) — un pixel-beacon image reste possible depuis une app compromise ; l'iframe étant same-origin, une telle app peut aussi lire le `localStorage` de la page et l'IndexedDB de l'origine (d'où l'option « session seulement » de l'inspecteur) |
-| Encadrement de l'application par un tiers | la CSP injectée impose `frame-ancestors 'self'` à tout document proxifié. railsbox **lève** l'interdiction que l'application pose elle-même (`X-Frame-Options: DENY`, `frame-ancestors 'none'`) — il impose l'iframe, il doit donc en assumer la conséquence — mais la remplace par la sienne : l'encadrement reste limité à notre origine, jamais ouvert |
+| XSS dans l'application → exfiltration réseau | CSP ajoutée à **toute** réponse de l'application, quel que soit son type (`connect-src 'self'`, `form-action 'self'`) — fetch/XHR/beacon et formulaires vers des tiers sont bloqués, y compris depuis un SVG ouvert comme document ou un worker, qui tient sa politique de la réponse qui porte son script. Une politique posée par l'application n'y substitue pas la nôtre : les deux s'appliquent conjointement. **Canal résiduel assumé** : `img-src` reste large (fonds de carte) — un pixel-beacon image reste possible depuis une app compromise ; l'iframe étant same-origin, une telle app peut aussi lire le `localStorage` de la page et l'IndexedDB de l'origine (d'où l'option « session seulement » de l'inspecteur) |
+| Encadrement de l'application par un tiers | la CSP injectée impose `frame-ancestors 'self'` à toute réponse de l'application. railsbox **lève** l'interdiction que l'application pose elle-même (`X-Frame-Options: DENY`, `frame-ancestors 'none'`) — il impose l'iframe, il doit donc en assumer la conséquence — mais la remplace par la sienne : l'encadrement reste limité à notre origine, jamais ouvert |
 | Requêtes forgées par un tiers → VM | refusées en **403** par le Service Worker (`appRequestRefusal`) : navigation de premier niveau, signal d'origine étranger (`Origin`, référent, `Sec-Fetch-Site`) ou écriture non attribuable n'atteignent jamais le pont — voir la règle exacte ci-dessous |
-| Commandes du proxy (pont VM, identité des artefacts, cookies du document, reprise de session) | **capacité non forgeable** : elles ne voyagent que sur un `MessagePort` privé, gardé dans la fermeture du module de la coquille. Le canal public ne porte plus aucune commande — un canal ne s'y **propose** pas, il **répond** à un tour que le worker seul ouvre, avec un nonce à usage unique, périssable et adressé à un client donné ; et le worker n'ouvre de tour que s'il n'a pas de canal utilisable. Les deux messages restants sont en outre filtrés par `isShellClient` (liste d'admission : `<base>/` et `<base>/index.html`). Ce que cela ferme, et que le filtre d'URL ne pouvait pas fermer : un XSS applicatif qui injecte un `<script src="/app/…">` dans le DOM du parent s'exécute DANS la coquille, avec son URL — il ne détient pourtant pas le port, ne peut pas obtenir de tour, et perd celui qui s'ouvre (la coquille a inscrit son écouteur avant lui). Éprouvé de bout en bout : `tests/e2e/frontiere-coquille.e2e.spec.mjs`, `tests/e2e/relais-onglets.e2e.spec.mjs` et, avec le vrai `main.js`, `tests/e2e/relais-onglets-reel.e2e.spec.mjs`, [ADR 0008](docs/decisions/0008-separation-origine-de-l-application.md) |
+| Commandes du proxy (pont VM, identité des artefacts, cookies du document, reprise de session) | acceptées sur un `MessagePort` privé, gardé dans la fermeture du module de la coquille, et nulle part ailleurs. Un canal ne se **propose** pas, il **répond** à un tour que le worker seul ouvre, avec un nonce à usage unique, périssable et adressé à un seul client. **C'est un durcissement, pas une isolation** : « Le canal privé », plus bas, dit ce qui est garanti et ce qui ne l'est pas. Éprouvé de bout en bout : `tests/e2e/frontiere-coquille.e2e.spec.mjs`, `tests/e2e/relais-onglets.e2e.spec.mjs` et, avec le vrai `main.js`, `tests/e2e/coquille-reelle.e2e.spec.mjs` et `tests/e2e/relais-onglets-reel.e2e.spec.mjs` |
 | Deux onglets sur la même sandbox | un verrou exclusif Web Locks (`shared/election-onglet.js`) élit l'onglet actif : un seul boote une VM, le second l'annonce au visiteur et propose de reprendre la main. L'isolation entre sandboxes est celle des **visiteurs**, pas des onglets — le Service Worker ne retient qu'un pont, si bien que deux VM concurrentes faisaient partir les écritures d'un onglet dans la VM de l'autre |
 | Page hôte | Content-Security-Policy (`index.html`), `X-Content-Type-Options: nosniff` |
-| Serveur de dev | anti-traversée de répertoire (`resolveSafePath`, testée) |
+| Serveur de dev | n'écoute que cette machine (`127.0.0.1`) tant que `HOST` ne l'élargit pas, et l'annonce alors au démarrage ; anti-traversée de répertoire (`resolveSafePath`, testée) |
 | Redirections | réécrites sous `/app` uniquement si same-origin ; les externes ne sont pas suivies par le proxy |
 | Cookies de l'application | tenus par le Service Worker (`shared/cookie-jar.js`), jamais rendus au document : `document.cookie` reste vide et Rails retrouve sa session. Ce n'est PAS une mise hors de portée du script — voir ci-dessous |
 | Cache des artefacts | réservé aux réponses publiques et indépendantes de la session. Pour GitHub Pages qui annonce seulement `max-age`, le worker vérifie que les octets sont accessibles sans identifiants. Une mise à jour du format purge les anciennes entrées |
 | Ressources statiques de l'application | l'extraction et le proxy acceptent une liste d'extensions. Les documents actifs passent par la VM sous `/app/`, avec sa politique de sécurité |
+
+### Le canal privé : ce qui est garanti, ce qui ne l'est pas
+
+L'application partage l'origine de la coquille (`allow-same-origin`, voir « Hors
+périmètre »). Un XSS dans l'application exécute donc du code dans la page de la
+coquille. Le canal privé réduit ce qu'il y gagne. Il ne l'isole pas.
+
+**Garanti :**
+
+- Le worker refuse toute commande reçue hors du port privé, même envoyée depuis
+  la page de la coquille, avec son URL.
+- Aucune propriété de `window` ne porte ce port. Les fonctions du navigateur qui
+  le manipulent (`MessageChannel`, `postMessage`, `start`, `onmessage`,
+  `MessageEvent.data`, `addEventListener`) sont capturées avant que
+  l'application n'existe : les remplacer ensuite ne le livre pas.
+- L'objet VM, par lequel passe chaque requête, n'est exposé sur `window.__vm`
+  que si la coquille est servie par `localhost`, `127.0.0.1` ou `[::1]`. Il ne
+  l'est jamais sur une sandbox publiée.
+- Une coquille affichée dans un cadre n'obtient pas de canal. L'application peut
+  charger cette adresse dans un cadre à elle et en piloter le code avant le
+  nôtre : elle obtenait ainsi le canal au redémarrage du worker.
+
+**Non garanti :**
+
+- **Le secret des requêtes et de la VM face à un script de l'application.** Il
+  lui suffit de remplacer, dans la page de la coquille, une fonction que la
+  requête traverse. `TextEncoder.prototype.encode` livre chaque requête envoyée
+  à la VM, en-tête `cookie:` et cookies `HttpOnly` compris.
+  `V86.prototype.serial0_send` livre l'émulateur, donc la mémoire de la VM. Ne
+  plus exposer `window.__vm` retire la prise la plus simple, pas la dernière :
+  une liste de fonctions protégées est une énumération, jamais une preuve.
+- **Le canal au redémarrage du worker.** Le navigateur tue le worker dès qu'il
+  est inactif ; la coquille le reprend parce qu'elle écoute la première. Un
+  ordre n'est pas une frontière. L'application le renverse en ouvrant la
+  coquille dans une nouvelle fenêtre, au premier clic du visiteur : elle en
+  pilote le code avant le nôtre et peut obtenir le canal. Le type de cadre ne
+  permet pas de la refuser, Chromium l'annonce comme un onglet ordinaire.
+- **Le reste de l'origine.** `localStorage` et IndexedDB sont lisibles, donc le
+  bocal à cookies et les valeurs de l'inspecteur, ceux des autres sandboxes du
+  même compte compris.
+- **L'usage en local.** `window.__vm` y donne la VM à tout script de la page,
+  application comprise.
+
+Seule une origine séparée pour l'application fermerait ces voies. C'est une
+limite connue, non traitée à ce jour :
+[ADR 0008](docs/decisions/0008-separation-origine-de-l-application.md).
 
 ### Cookies et protection CSRF
 
@@ -91,16 +141,9 @@ figuré ici et qui étaient fausses.
   same-origin ; un XSS dans l'application peut ouvrir l'IndexedDB
   `railsbox-cookies` de l'origine, tout comme il peut lire le `localStorage` de
   l'inspecteur. Deux gardes bornent la portée de ce défaut, sans le supprimer :
-  aucune requête inter-origine n'atteint le pont, et **le pont lui-même n'est
-  plus joignable sans la capacité** — les commandes du proxy ne voyagent que
-  sur le `MessagePort` privé de la coquille. Un XSS applicatif atteint bien le
-  realm de la coquille (l'iframe porte `allow-same-origin`, et un
-  `<script src="/app/…">` injecté dans le DOM du parent s'y exécute avec
-  l'URL de la coquille) : aucun critère d'émetteur ne l'en distingue, et c'est
-  pourquoi le filtre d'URL ne suffisait pas. Ce qui l'arrête est qu'il ne
-  détient pas le port, et ne peut pas le fabriquer. Ce qui reste ouvert est
-  décrit par
-  [l'ADR 0008](docs/decisions/0008-separation-origine-de-l-application.md).
+  aucune requête inter-origine n'atteint le pont, et les commandes du proxy ne
+  voyagent que sur le port privé de la coquille. Cette seconde garde gêne un XSS
+  applicatif, elle ne l'arrête pas : voir « Le canal privé », plus haut.
 - **L'en-tête `Origin` n'est plus relayé au guest** (`request-codec.js`).
   Rails le compare à `request.base_url` (`forgery_protection_origin_check`) ;
   or le guest ne peut pas connaître de façon fiable l'origine publique
@@ -233,20 +276,10 @@ bocal n'a pas besoin d'apparier `SameSite`.
   facilité — sans lui l'iframe reçoit une origine opaque, qui n'est cliente
   d'aucun Service Worker : il n'y aurait plus de proxy, donc plus de produit.
   Un XSS applicatif atteint donc le realm de la coquille, y exécute du code,
-  et peut lire tout ce que l'origine expose (IndexedDB, localStorage).
-  Ce qu'il n'obtient PAS, depuis la capacité : le pont vers la VM, la
-  configuration des artefacts, les cookies du document, la reprise de session —
-  y compris après un redémarrage du worker, puisqu'un canal ne s'obtient plus
-  qu'en répondant à un tour, et que la coquille y répond avant lui. Ce qui
-  reste : cet avantage tient à un ORDRE (notre écouteur est inscrit le premier)
-  et à une LISTE d'intrinsèques capturés avant toute exécution étrangère —
-  `MessageChannel`, les accesseurs `port1`/`port2`, `postMessage`, `start`, le
-  setter `onmessage`, le getter `MessageEvent.data`, `addEventListener`,
-  `Reflect.apply` et les accès au contrôleur. Chacun est un piège
-  possible : remplacé, il recevrait le port privé en `this` au moment où la
-  coquille s'en sert. Une énumération n'est pas une preuve. C'est du
-  durcissement, pas une frontière — l'analyse et la seule issue réelle vivent
-  dans [l'ADR 0008](docs/decisions/0008-separation-origine-de-l-application.md).
+  et peut lire tout ce que l'origine expose (IndexedDB, localStorage). Ce que le
+  canal privé lui refuse, et ce qu'il ne lui refuse pas, est dit dans « Le canal
+  privé », plus haut. L'analyse et la seule issue réelle vivent dans
+  [l'ADR 0008](docs/decisions/0008-separation-origine-de-l-application.md).
 - **Confidentialité des artefacts** : une sandbox publiée est publique par
   nature. Une URL non listée n'est pas une protection.
 - **Réseau sortant** : la VM n'a pas d'accès réseau externe — les appels

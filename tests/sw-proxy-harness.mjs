@@ -64,7 +64,7 @@ export async function chargerWorker({
   const ecouteurs = new Map();
   /** @type {Array<{ nom: string, url: string, corps: any }>} */
   const misEnCache = [];
-  /** @type {Array<{ url: string, message: any }>} */
+  /** @type {Array<{ url: string, id?: string, message: any }>} */
   const messagesAuxClients = [];
   // Messages reçus sur le CANAL PRIVÉ. C'est là que passe désormais tout ce
   // que le worker dit à la coquille ; le canal public ne porte plus que la
@@ -178,16 +178,20 @@ export async function chargerWorker({
      * Demande au worker d'ouvrir un TOUR de rétablissement, et rend les nonces
      * qu'il a adressés à chaque client. C'est ce que fait `demanderCanal()`
      * dans main.js.
-     * @param {{ url?: string, id?: string }} [client] émetteur de la demande
-     * @returns {Promise<Array<{ url: string, nonce: string }>>}
+     * @param {{ url?: string, id?: string, frameType?: string }} [client] émetteur de la demande
+     * @returns {Promise<Array<{ url: string, id?: string, nonce: string }>>}
      */
-    async ouvrirTour({ url = `${scope}index.html`, id = "coquille-1" } = {}) {
+    async ouvrirTour({
+      url = `${scope}index.html`,
+      id = "coquille-1",
+      frameType = "top-level",
+    } = {}) {
       const avant = messagesAuxClients.length;
       /** @type {Promise<any>[]} */
       const attentes = [];
       dispatcher("message", {
         data: { type: "coquille-canal-demande" },
-        source: { url, id },
+        source: { url, id, frameType },
         ports: [],
         waitUntil: (p) => attentes.push(p),
       });
@@ -195,16 +199,21 @@ export async function chargerWorker({
       return messagesAuxClients
         .slice(avant)
         .filter((envoi) => envoi.message?.type === "coquille-canal-request")
-        .map((envoi) => ({ url: envoi.url, nonce: envoi.message.nonce }));
+        .map((envoi) => ({ url: envoi.url, id: envoi.id, nonce: envoi.message.nonce }));
     },
 
     /**
      * RÉPOND à un tour, avec un nonce. Le port est un objet à nous : les
      * `MessagePort` de Node ne remplissent pas `event.ports`, dont le
      * transfert du pont a besoin.
-     * @param {{ nonce?: string, url?: string, id?: string }} reponse
+     * @param {{ nonce?: string, url?: string, id?: string, frameType?: string }} reponse
      */
-    async repondreAuTour({ nonce, url = `${scope}index.html`, id = "coquille-1" } = {}) {
+    async repondreAuTour({
+      nonce,
+      url = `${scope}index.html`,
+      id = "coquille-1",
+      frameType = "top-level",
+    } = {}) {
       const port = {
         onmessage: null,
         start() {},
@@ -214,7 +223,7 @@ export async function chargerWorker({
       const attentes = [];
       dispatcher("message", {
         data: { type: "coquille-canal", nonce },
-        source: { url, id },
+        source: { url, id, frameType },
         ports: [port],
         waitUntil: (p) => attentes.push(p),
       });
@@ -230,13 +239,13 @@ export async function chargerWorker({
     /**
      * Le tour complet, comme au démarrage d'une coquille : demander, puis
      * répondre au nonce qui nous est adressé.
-     * @param {{ url?: string, id?: string }} [client]
+     * @param {{ url?: string, id?: string, frameType?: string }} [client]
      */
-    async etablirCanal({ url = `${scope}index.html`, id = "coquille-1" } = {}) {
-      const tour = await this.ouvrirTour({ url, id });
+    async etablirCanal({ url = `${scope}index.html`, id = "coquille-1", frameType } = {}) {
+      const tour = await this.ouvrirTour({ url, id, frameType });
       const pour = tour.find((demande) => demande.url === url);
       if (!pour) return null;
-      return this.repondreAuTour({ nonce: pour.nonce, url, id });
+      return this.repondreAuTour({ nonce: pour.nonce, url, id, frameType });
     },
 
     /**
@@ -334,11 +343,12 @@ export async function chargerWorker({
       return appelsMatchAll;
     },
 
-    /** @param {Array<{ url: string, id?: string }>} liste */
+    /** @param {Array<{ url: string, id?: string, frameType?: string }>} liste */
     poserClients(liste) {
       clients = liste.map((client) => ({
         ...client,
-        postMessage: (message) => messagesAuxClients.push({ url: client.url, message }),
+        postMessage: (message) =>
+          messagesAuxClients.push({ url: client.url, id: client.id, message }),
       }));
     },
 

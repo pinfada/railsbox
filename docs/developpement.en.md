@@ -25,6 +25,17 @@ npm run test:integration  # full protocol against a REAL v86 VM under Node
 The host page reads `public/disks/v86-config.json`: with no built artifacts, it
 says so and stops there.
 
+The server only listens on your machine (`127.0.0.1`): it serves all of
+`public/` with no access control. To open it to the network, from a container or
+a remote machine:
+
+```bash
+HOST=0.0.0.0 npm start
+```
+
+Browsers only accept a Service Worker on `localhost` or over HTTPS. From another
+machine, use an SSH tunnel or an HTTPS front end.
+
 To preview an image built for a Pages repository locally, serve the shell under
 the same prefix. This also reproduces the real Service Worker scope and avoids
 accidentally testing `/app/` instead of `/<repo>/app/`:

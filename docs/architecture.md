@@ -87,8 +87,10 @@ dans [`SECURITY.md`](../SECURITY.md)).
    l'établissement du canal, mais il ne suffisait pas — un XSS applicatif
    injecte un `<script src="/app/…">` dans le DOM du parent et s'exécute alors
    DANS la coquille, avec son URL. Ce qui le sépare du pont n'est pas son
-   adresse, c'est qu'il ne détient pas le port
-   ([ADR 0008](decisions/0008-separation-origine-de-l-application.md)).
+   adresse, c'est qu'il ne détient pas le port. C'est un durcissement, pas une
+   isolation : ce qu'il ne garantit pas est dans
+   [`SECURITY.md`](../SECURITY.md) et
+   l'[ADR 0008](decisions/0008-separation-origine-de-l-application.md).
 9. `waitUntilReady()` sonde `GET /app/` toutes les 5 s, en recalant l'horloge
    invitée à chaque tour (trame `TIME`). Puma, lui, est déjà vivant : le delta
    d'instantané a été capturé après le démarrage applicatif, il restaure donc un
@@ -203,8 +205,9 @@ et la réponse remonte le port jusqu'au worker, qui :
   en-tête interdit sur une `Response` construite ; sans ce bocal, Rails répond
   422 `InvalidAuthenticityToken` à toute écriture ;
 - réécrit les `Location` same-origin sous `/app` (`rewriteLocation`) ;
-- pose COOP/COEP/CORP, et **ajoute** la CSP applicative à tout document HTML
-  (ajout, jamais substitution : les deux politiques s'intersectent).
+- pose COEP/CORP, et **ajoute** la CSP applicative à toute réponse, quel que
+  soit son type (ajout, jamais substitution : les deux politiques
+  s'intersectent).
 
 ## Ce que la chaîne de construction fabrique
 

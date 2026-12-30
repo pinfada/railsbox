@@ -26,6 +26,9 @@
 // capacité supprime. L'attaquant n'aurait qu'à l'appeler, et l'épreuve
 // passerait pour une raison qui n'existe pas en production. Le canal est donc
 // monté ici, dans une fermeture, sans rien exposer de commandable.
+import { once } from "node:events";
+import { createServer } from "node:http";
+
 import { expect, test } from "@playwright/test";
 
 import { COQUILLE_NUE } from "./coquille-nue.mjs";
@@ -134,10 +137,25 @@ async function monterCoquille(page) {
       })();
     `;
 
+    // Un worker de l'application, servi lui aussi par le faux Rails.
+    const SCRIPT_WORKER = `
+      const tenter = (url) => fetch(url).then((reponse) => reponse.status, () => "refusé");
+      onmessage = async ({ data }) =>
+        postMessage({ maison: await tenter("/app/temoin"), tiers: await tenter(data) });
+    `;
+
     const encoder = (texte) => new TextEncoder().encode(texte).buffer;
     /** @param {{ path: string }} descripteur */
     const repondre = (descripteur) => {
       vue.__vues.push(descripteur.path);
+      if (descripteur.path === "/app/atelier.js") {
+        return {
+          status: 200,
+          statusText: "OK",
+          headers: [["content-type", "text/javascript; charset=utf-8"]],
+          body: encoder(SCRIPT_WORKER),
+        };
+      }
       if (descripteur.path === "/app/attaque.js") {
         return {
           status: 200,
@@ -414,4 +432,78 @@ test.describe("Ce que l'URL de l'émetteur ne dit pas", () => {
     expect(nonce.length, "un tour a bien été ouvert vers ce client").toBeGreaterThan(0);
     expect(typeof nonce[0], "et il porte un nonce").toBe("string");
   });
+});
+
+test("une coquille affichée dans un CADRE n'obtient aucun canal", async ({ page }) => {
+  // L'application peut afficher l'adresse de la coquille dans un cadre à elle
+  // et y inscrire son écouteur avant le nôtre : l'argument d'ordre tombe. Ce
+  // qui la trahit est `Client.frameType`, d'où les trois moteurs.
+  await installerWorker(page);
+  const recus = await page.evaluate(async (adresse) => {
+    const vue = /** @type {any} */ (globalThis);
+    const cadre = vue.document.createElement("iframe");
+    cadre.src = adresse;
+    vue.document.body.append(cadre);
+    await new Promise((resoudre) => cadre.addEventListener("load", resoudre));
+    /** @type {string[]} */
+    const journal = [];
+    const conteneurs = {
+      cadre: cadre.contentWindow.navigator.serviceWorker,
+      page: vue.navigator.serviceWorker,
+    };
+    for (const [nom, conteneur] of Object.entries(conteneurs)) {
+      conteneur.addEventListener("message", (recu) => journal.push(`${nom} ${recu.data?.type}`));
+      conteneur.startMessages();
+    }
+    const demander = async (conteneur) => {
+      conteneur.controller.postMessage({ type: "coquille-canal-demande" });
+      await new Promise((resoudre) => setTimeout(resoudre, 500));
+      return journal.splice(0);
+    };
+    return { cadre: await demander(conteneurs.cadre), page: await demander(conteneurs.page) };
+  }, COQUILLE_NUE);
+  expect(recus.cadre, "la demande du cadre n'ouvre aucun tour").toEqual([]);
+  expect(recus.page, "le tour de la page n'est adressé qu'à elle").toEqual([
+    "page coquille-canal-request",
+  ]);
+});
+
+test("un worker de l'application ne peut pas écrire à un tiers", async ({ page }) => {
+  // Il n'hérite pas de la politique de la page qui le lance : il prend celle de
+  // la réponse qui porte son script. Le tiers accepte tout, si bien que seule
+  // notre politique peut l'arrêter.
+  /** @type {string[]} */
+  const recues = [];
+  const tiers = createServer((requete, reponse) => {
+    recues.push(String(requete.url));
+    reponse
+      .writeHead(200, {
+        "Access-Control-Allow-Origin": "*",
+        "Cross-Origin-Resource-Policy": "cross-origin",
+      })
+      .end();
+  }).listen(0, "127.0.0.1");
+  await once(tiers, "listening");
+  const { port } = /** @type {import("node:net").AddressInfo} */ (tiers.address());
+  try {
+    await installerWorker(page);
+    await monterCoquille(page);
+    const verdict = await page.evaluate(async (adresse) => {
+      const vue = /** @type {any} */ (globalThis);
+      const cadre = vue.document.createElement("iframe");
+      cadre.src = "/app/piege";
+      vue.document.body.append(cadre);
+      await new Promise((resoudre) => cadre.addEventListener("load", resoudre));
+      const atelier = new cadre.contentWindow.Worker("/app/atelier.js");
+      atelier.postMessage(adresse);
+      return new Promise((resoudre, rejeter) => {
+        atelier.onmessage = (recu) => resoudre(recu.data);
+        atelier.onerror = () => rejeter(new Error("le worker n'a pas démarré"));
+      });
+    }, `http://localhost:${port}/fuite?secret=1`);
+    expect(verdict, "il joint Rails, pas le tiers").toEqual({ maison: 200, tiers: "refusé" });
+    expect(recues, "et rien n'est parti").toEqual([]);
+  } finally {
+    tiers.close();
+  }
 });

@@ -209,3 +209,54 @@ test.describe("Tiroir d'environnement — contrat de dialogue", () => {
     await expect(page.locator(".env-action").first()).toBeEnabled();
   });
 });
+
+test.describe("Tiroir d'environnement — valeurs gardées", () => {
+  const ANCIENNE_CLE = "rib-env-overrides";
+  const champ = (page) => page.getByLabel("Valeur de STRIPE_SECRET_KEY");
+
+  /**
+   * Ouvre une sandbox publiée sous ce chemin, où il manque la même variable.
+   * @param {import("@playwright/test").Page} page
+   * @param {string} chemin
+   */
+  async function ouvrirSandbox(page, chemin) {
+    await page.route(`**${chemin}`, (route) =>
+      route.fulfill({ contentType: "text/html", body: "<!doctype html><title>sandbox</title>" }),
+    );
+    await page.goto(chemin);
+    await monterLeTiroir(page);
+    await page.evaluate((ligne) => {
+      const { __tiroir: tiroir } = /** @type {any} */ (globalThis);
+      tiroir.ingest(ligne);
+      tiroir.open();
+    }, LIGNE_FATALE);
+  }
+
+  test("la valeur saisie dans une sandbox n'apparaît pas dans sa voisine", async ({ page }) => {
+    // Toutes les démonstrations d'un compte partagent `localStorage`. Un secret
+    // saisi pour l'une se retrouvait prêt à partir dans la VM de l'autre.
+    await ouvrirSandbox(page, "/depot-a/");
+    await champ(page).fill("sk_de_la_sandbox_a");
+
+    await ouvrirSandbox(page, "/depot-b/");
+    await expect(champ(page)).toHaveValue("");
+
+    await ouvrirSandbox(page, "/depot-a/");
+    await expect(champ(page), "la première retrouve la sienne").toHaveValue("sk_de_la_sandbox_a");
+  });
+
+  test("ce qui restait sous l'ancienne clé commune est effacé, pas repris", async ({ page }) => {
+    await ouvrirSandbox(page, "/depot-a/");
+    await page.evaluate(
+      ([cle, valeurs]) => /** @type {any} */ (globalThis).localStorage.setItem(cle, valeurs),
+      [ANCIENNE_CLE, '{"STRIPE_SECRET_KEY":"sk_d_on_ne_sait_ou"}'],
+    );
+    await ouvrirSandbox(page, "/depot-b/");
+    await expect(champ(page)).toHaveValue("");
+    const reste = await page.evaluate(
+      (cle) => /** @type {any} */ (globalThis).localStorage.getItem(cle),
+      ANCIENNE_CLE,
+    );
+    expect(reste).toBeNull();
+  });
+});
