@@ -49,13 +49,18 @@ fi
 find "$DEST/assets" -mindepth 1 -maxdepth 1 -exec mv {} "$DEST"/ \;
 rmdir "$DEST/assets"
 
-# Fichiers statiques que l'application référence EN DUR à la racine (favicon,
-# manifeste PWA, 404.html…) : sans eux, 404 silencieux.
+# Même liste que STATIC_RESOURCE dans public/shared/proxy-logic.js.
+# Les documents actifs (HTML, SVG, XML…) restent servis par la VM.
+RESSOURCE='\.(avif|bmp|css|csv|eot|flac|gif|ico|jpe?g|js|json|map|mjs|mp[34]|og[gv]|otf|png|ttf|txt|wasm|wav|webm|webmanifest|webp|woff2?)$'
+find "$DEST" -regextype posix-extended ! -type d \( ! -type f -o ! -iregex ".*${RESSOURCE}" \) -delete
+
+# Ressources statiques que l'application référence EN DUR à la racine
+# (favicon, manifeste PWA…) : sans elles, 404 silencieux.
 #
 # On n'en tient PLUS de liste. Une allowlist en dur ne pouvait pas connaître
 # les chemins racine d'une application tierce, et tout ce qui n'y figurait pas
 # faisait un trou invisible. La source de vérité est l'image elle-même : on
-# relève chaque FICHIER à la racine du `public/` de l'application — un
+# relève chaque ressource publiable à la racine du `public/` de l'application — un
 # ensemble petit et clos par construction, les sous-répertoires (assets/,
 # images/, dist/…) n'en font pas partie.
 #
@@ -81,6 +86,7 @@ COQUILLE="^(index\.html|main\.js|sw-proxy\.js|badge\.svg|env-drawer\.(js|css)|ty
 LISTE="$(debugfs -R "ls -p ${RACINE}/public" "$IMAGE" 2>/dev/null \
   | awk -F/ '$3 ~ /^100/ { print $6 }' \
   | grep -E '^[A-Za-z0-9][A-Za-z0-9._-]*\.[A-Za-z0-9]+$' \
+  | grep -Ei "$RESSOURCE" \
   | grep -Ev "$COQUILLE" \
   | sort -u | head -n "$MAX_ROOT_FILES" || true)"
 

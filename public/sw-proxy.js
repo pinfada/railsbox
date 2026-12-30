@@ -34,6 +34,7 @@ import {
   estCommandePrivilegiee,
   purgerDemandesCanal,
   isShellClient,
+  isStaticResource,
   verifierReponseCanal,
   parseRootStaticIndex,
   prepareProxyHeaders,
@@ -41,11 +42,13 @@ import {
   rootStaticCandidate,
   ROOT_STATIC_ROOT,
   ROOT_STATIC_INDEX,
+  STATIC_ASSETS_ROOT,
   DEFAULT_ROOT_STATIC_FILES,
   staticAssetPath,
 } from "./shared/proxy-logic.js";
 import {
   cacheNameFor,
+  canUseArtifactCache,
   estArtefactCacheable,
   immutableArtifacts,
   isCacheableArtifactUrl,
@@ -83,6 +86,9 @@ const sw = /** @type {ServiceWorkerGlobalScope & typeof globalThis} */ (
 const BASE_PATH = new URL(sw.registration.scope).pathname;
 const APP_PREFIX = appPrefix(BASE_PATH);
 const RAW_ASSET_PREFIX = `${BASE_PATH.replace(/\/+$/, "")}/disks/`;
+const STATIC_PUBLIC_PREFIXES = [STATIC_ASSETS_ROOT, ROOT_STATIC_ROOT].map(
+  (path) => `${BASE_PATH.replace(/\/+$/, "")}${path}`,
+);
 const REQUEST_TIMEOUT_MS = 120_000;
 const PORT_RECOVERY_TIMEOUT_MS = 10_000;
 // PLAFOND quand la coquille est VIVANTE mais muette. v86 émule sur le fil
@@ -149,6 +155,7 @@ const COOKIE_KEY = new URL(sw.registration.scope).pathname;
  * @property {MessagePort | null} bridgePort
  * @property {MessagePort | null} canalCoquille
  * @property {string | null} canalClientId
+ * @property {boolean} canalPeutRapporterCookies
  * @property {Map<string, { clientId: string | null, at: number }>} demandesCanal
  * @property {Array<{ resolve: (port: MessagePort) => void }>} portWaiters
  * @property {Promise<MessagePort> | null} bridgeRecovery
@@ -162,7 +169,8 @@ const COOKIE_KEY = new URL(sw.registration.scope).pathname;
  * @property {Set<string>} warned
  * @property {Promise<void> | null} cookiesRestored
  * @property {Promise<IDBDatabase> | null} cookieDb
- * @property {string} documentCookie
+ * @property {Set<string>} documentCookieNames
+ * @property {ReturnType<typeof parseDocumentCookie>} documentCookies
  * @property {Map<number, (valeur: string) => void>} cookieAsks
  * @property {number} nextCookieAsk
  * @property {number} cookieAskFailures
@@ -177,6 +185,7 @@ const state = {
   // vit, aucun autre canal n'est adopté.
   canalCoquille: null,
   canalClientId: null,
+  canalPeutRapporterCookies: false,
   // Demandes de retablissement en vol : nonce -> { clientId, at }. Un canal
   // n'est adopte qu'en REPONSE a l'une d'elles, et le nonce est consomme.
   demandesCanal: new Map(),
@@ -209,7 +218,8 @@ const state = {
   // (identifiant -> résolution). L'instantané est ce qui sert quand la réponse
   // tarde : sans lui, un seul à-coup de la page privait de leurs cookies
   // TOUTES les requêtes qui suivaient.
-  documentCookie: "",
+  documentCookieNames: new Set(),
+  documentCookies: [],
   cookieAsks: new Map(),
   nextCookieAsk: 1,
   cookieAskFailures: 0,
@@ -303,6 +313,11 @@ async function adopterCanalCoquille(event) {
 
   state.canalCoquille = port;
   state.canalClientId = clientId;
+  // Seul le document au chemin de la portée voit des cookies dont le Path
+  // correspond aussi forcément à <base>/app/. Celui de /index.html peut
+  // voir des cookies limités à /index.html que document.cookie ne distingue pas.
+  const url = sourceUrl(event);
+  state.canalPeutRapporterCookies = url !== null && new URL(url).pathname === BASE_PATH;
   port.onmessage = (message) => traiterCommande(message);
   port.start?.();
   // ACCUSÉ DE RÉCEPTION. Sans lui, la coquille ne savait pas si son canal avait
@@ -326,6 +341,8 @@ function abandonnerCanal() {
   state.canalCoquille.onmessage = null;
   state.canalCoquille = null;
   state.canalClientId = null;
+  state.canalPeutRapporterCookies = false;
+  state.documentCookies = [];
 }
 
 /**
@@ -596,6 +613,13 @@ function requestArtifactConfigFromClients() {
  * @param {Record<string, any> | null | undefined} config
  */
 async function adoptArtifactConfig(config) {
+  const cookieNames = config?.browserCookies;
+  state.documentCookieNames = new Set(
+    Array.isArray(cookieNames) ? cookieNames.filter((name) => typeof name === "string") : [],
+  );
+  state.documentCookies = state.documentCookies.filter(({ name }) =>
+    state.documentCookieNames.has(name),
+  );
   try {
     const name = cacheNameFor(config);
     if (name === null) {
@@ -653,12 +677,12 @@ function isArtifactCandidate(request, url) {
  */
 async function serveArtifact(event) {
   const request = event.request;
-  const bucket = artifactBucketFor(request.url);
+  const bucket = canUseArtifactCache(request) ? artifactBucketFor(request.url) : null;
   if (bucket) {
     // ignoreVary : GitHub Pages peut varier sur Accept-Encoding, ce qui ferait
     // manquer une entrée pourtant valide — le contenu, lui, est immuable.
     const hit = await bucket.cache.match(request.url, { ignoreVary: true }).catch(() => null);
-    if (hit) return hit;
+    if (hit && estArtefactCacheable(hit)) return hit;
   }
   const premiere = await fetch(request);
   // « Suspendre, pas échouer » : rendre un 401 à v86 gèlerait la lecture pour
@@ -666,15 +690,13 @@ async function serveArtifact(event) {
   // rappelle `done()` que sur 200/206). On retient donc la promesse — une
   // réponse jamais rendue n'est pas une erreur, c'est une lecture lente — le
   // temps que la coquille suspende la VM et rétablisse la session.
-  const response = estRefusDeSession(premiere.status, premiere.headers)
-    ? await rejouerApresSession(request, premiere)
-    : premiere;
-  // Le verdict d'écriture (200 lisible, obtenu sans redirection suivie) est
-  // rendu par shared/artifact-cache.js : ici, rien que le câblage.
-  if (bucket && estArtefactCacheable(response)) {
-    event.waitUntil(storeArtifact(bucket.cache, request.url, response.clone()));
+  if (estRefusDeSession(premiere.status, premiere.headers)) {
+    return rejouerApresSession(request, premiere);
   }
-  return response;
+  if (bucket && estArtefactCacheable(premiere)) {
+    event.waitUntil(storeArtifact(bucket.cache, request.url, premiere.clone()));
+  }
+  return premiere;
 }
 
 /**
@@ -826,21 +848,52 @@ function warnOnce(reason, message) {
 }
 
 sw.addEventListener("fetch", (event) => {
-  const url = new URL(event.request.url);
+  const { request } = event;
+  const url = new URL(request.url);
+  const sameOrigin = url.origin === sw.location.origin;
+  const inApp =
+    sameOrigin && (url.pathname === APP_PREFIX || url.pathname.startsWith(`${APP_PREFIX}/`));
+  if (inApp) {
+    const refusal = appRequestRefusal(
+      {
+        method: request.method,
+        mode: request.mode,
+        destination: request.destination,
+        origin: request.headers.get("origin"),
+        referrer: request.referrer,
+        secFetchSite: request.headers.get("sec-fetch-site"),
+      },
+      sw.location.origin,
+    );
+    if (refusal !== null) {
+      event.respondWith(errorResponse(403, refusal));
+      return;
+    }
+  }
+  // Les anciennes publications peuvent encore contenir des documents actifs
+  // dans les extractions. Leurs URL brutes ne doivent pas les servir.
+  if (
+    sameOrigin &&
+    STATIC_PUBLIC_PREFIXES.some((prefix) => url.pathname.startsWith(prefix)) &&
+    !isStaticResource(url.pathname)
+  ) {
+    event.respondWith(errorResponse(404, "Ressource statique indisponible"));
+    return;
+  }
   // Zone des artefacts, décidée par la FORME de la requête et non par son
   // origine : le rootfs mutualisé peut vivre cross-origin (mainteneur tiers,
   // ADR 0004) mais aussi sur un autre chemin du MÊME hôte — le cas de la
   // démonstration de référence, dont le dépôt d'artefacts est un autre Pages
   // de github.io. Un prédicat d'origine y laissait le cache vide, défaut
   // invisible en local. Le verdict définitif reste rendu dans serveArtifact.
-  if (isArtifactCandidate(event.request, url)) {
+  if (!inApp && isArtifactCandidate(request, url)) {
     event.respondWith(serveArtifact(event));
     return;
   }
   // Le reste du cross-origin et du dossier /disks/ (config, instantané,
   // assets extraits hors serveStaticFirst) est laissé au navigateur : ni le
   // proxy /app/* ni la ré-injection COOP/COEP n'ont rien à y faire.
-  if (url.origin !== sw.location.origin || url.pathname.startsWith(RAW_ASSET_PREFIX)) {
+  if (!sameOrigin || url.pathname.startsWith(RAW_ASSET_PREFIX)) {
     return;
   }
   const staticUrl = staticAssetPath(url.pathname, BASE_PATH);
@@ -857,7 +910,7 @@ sw.addEventListener("fetch", (event) => {
     event.respondWith(serveRootStatic(event.request, url));
     return;
   }
-  if (url.pathname === APP_PREFIX || url.pathname.startsWith(`${APP_PREFIX}/`)) {
+  if (inApp) {
     event.respondWith(proxyToVm(event.request, url));
     return;
   }
@@ -925,11 +978,20 @@ async function serveRootStatic(request, url) {
  */
 async function serveStaticFirst(request, url, staticUrl) {
   try {
-    const response = await fetch(staticUrl);
+    const response = await fetch(staticUrl, {
+      credentials: request.credentials,
+      redirect: "error",
+    });
     if (response.ok) {
       const headers = new Headers(response.headers);
       headers.set("Cross-Origin-Embedder-Policy", "require-corp");
       headers.set("Cross-Origin-Resource-Policy", "same-origin");
+      headers.set("X-Content-Type-Options", "nosniff");
+      if (request.mode === "navigate")
+        headers.append(
+          "Content-Security-Policy",
+          "sandbox; default-src 'none'; frame-ancestors 'self'",
+        );
       return new Response(response.body, { status: 200, headers });
     }
   } catch {
@@ -960,30 +1022,10 @@ async function withIsolationHeaders(request) {
  * @param {URL} url
  */
 async function proxyToVm(request, url) {
-  // Frontière de la sandbox, AVANT tout le reste : une navigation initiée par
-  // un site tiers arrive bel et bien ici (voir appRequestRefusal), et le bocal
-  // y attacherait la session de l'application. Le worker est le seul étage qui
-  // connaisse l'origine publique — donc le seul qui puisse trancher.
-  //
-  // On lui passe la FORME de la requête et pas seulement ses en-têtes : sur
-  // Firefox et WebKit, une navigation interceptée n'en porte aucun qui parle
-  // d'origine (mesuré), alors que `mode`, `destination` et `referrer` sont
-  // renseignés sur les trois moteurs.
-  const refus = appRequestRefusal(
-    {
-      method: request.method,
-      mode: request.mode,
-      destination: request.destination,
-      origin: request.headers.get("origin"),
-      referrer: request.referrer,
-      secFetchSite: request.headers.get("sec-fetch-site"),
-    },
-    sw.location.origin,
-  );
-  if (refus !== null) return errorResponse(403, refus);
   try {
     const bridgePort = await ensureBridgePort();
-    await ensureCookiesRestored();
+    const withCookies = request.credentials !== "omit";
+    if (withCookies) await ensureCookiesRestored();
     const method = sanitizeMethod(request.method);
     const hasBody = method !== "GET" && method !== "HEAD";
     const body = hasBody ? await request.arrayBuffer() : null;
@@ -1015,11 +1057,11 @@ async function proxyToVm(request, url) {
       // de l'application crée un VRAI cookie du navigateur (fuseau horaire,
       // locale, consentement, js-cookie…). Il faut donc l'y ajouter, sans quoi
       // ces cookies-là n'atteindraient plus jamais le serveur.
-      cookie: await cookieHeaderFor(url.pathname),
+      cookie: withCookies ? await cookieHeaderFor(url.pathname) : null,
     };
     const reply = await sendToBridge(bridgePort, descriptor, body);
-    const headers = await harvestCookies(reply.headers, url.pathname);
-    return buildResponse(reply, headers);
+    const headers = await harvestCookies(reply.headers, url.pathname, withCookies);
+    return buildResponse(reply, headers, request.mode === "navigate");
   } catch (error) {
     return errorResponse(502, `Pont HTTP en erreur: ${messageErreur(error)}`);
   }
@@ -1088,8 +1130,9 @@ async function cookieHeaderFor(requestPath) {
  * @returns {Promise<Array<{ name: string, value: string, path: string }>>}
  */
 async function documentCookies() {
+  if (state.documentCookieNames.size === 0 || !state.canalPeutRapporterCookies) return [];
   await refreshDocumentCookies();
-  return parseDocumentCookie(state.documentCookie);
+  return state.documentCookies;
 }
 
 /**
@@ -1139,8 +1182,10 @@ function retarder(delai) {
  * @param {{ id?: unknown, cookie?: unknown }} data
  */
 function deliverDocumentCookies(data) {
-  if (typeof data.cookie !== "string") return;
-  state.documentCookie = data.cookie;
+  if (!state.canalPeutRapporterCookies || typeof data.cookie !== "string") return;
+  state.documentCookies = parseDocumentCookie(data.cookie).filter(({ name }) =>
+    state.documentCookieNames.has(name),
+  );
   if (typeof data.id !== "number") return;
   const resoudre = state.cookieAsks.get(data.id);
   if (!resoudre) return;
@@ -1157,11 +1202,12 @@ function deliverDocumentCookies(data) {
  * pour ce que cela protège et ce que cela ne protège pas.
  * @param {Array<[string, string]> | undefined} rawHeaders
  * @param {string} requestPath chemin de la requête, sans chaîne de recherche
+ * @param {boolean} withCookies accepte les Set-Cookie dans le bocal
  * @returns {Promise<Array<[string, string]>>} en-têtes à rendre au document
  */
-async function harvestCookies(rawHeaders, requestPath) {
+async function harvestCookies(rawHeaders, requestPath, withCookies) {
   const { setCookies, headers } = extractSetCookie(rawHeaders);
-  if (cookieJar.ingest(setCookies, requestPath)) {
+  if (withCookies && cookieJar.ingest(setCookies, requestPath)) {
     // Écriture attendue, pas différée : une réponse rendue dont le cookie
     // n'aurait pas été persisté laisserait le visiteur sans session si le
     // navigateur tuait le worker dans la foulée. Le coût (quelques centaines
@@ -1191,12 +1237,13 @@ function sendToBridge(bridgePort, descriptor, body) {
 /**
  * @param {{ status: number, statusText?: string, body?: ArrayBuffer | null }} reply
  * @param {Array<[string, string]>} headers en-têtes déjà débarrassés des cookies
+ * @param {boolean} navigation
  */
-function buildResponse(reply, headers) {
+function buildResponse(reply, headers, navigation) {
   return new Response(responseBodyFor(reply.status, reply.body), {
     status: reply.status,
     statusText: reply.statusText ?? "",
-    headers: prepareProxyHeaders(headers, sw.location, BASE_PATH),
+    headers: prepareProxyHeaders(headers, sw.location, BASE_PATH, navigation),
   });
 }
 

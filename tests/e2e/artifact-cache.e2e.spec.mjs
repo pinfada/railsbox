@@ -30,6 +30,7 @@ const CHUNK_BYTES = 4 * 1024 * 1024;
 const HOST_PATH = COQUILLE_NUE;
 const SERVICE_WORKER_TIMEOUT_MS = 30_000;
 const CACHE_TIMEOUT_MS = 10_000;
+const LEGACY_CACHE = "railsbox-artefacts-v1-e2e-cache-deadbeef";
 
 // Un « disque » découpé, déclaré dans la configuration…
 const DISK = "disks/e2e-cache.ext2.zst";
@@ -151,8 +152,21 @@ test.describe("Cache des artefacts immuables", () => {
       await writeFile(fixture.path, Buffer.alloc(1024, fixture.byte));
     }
     page = await browser.newPage();
+    await page.goto(HOST_PATH);
+    await page.evaluate(
+      async ({ name, part }) => {
+        const { caches, Response } = /** @type {any} */ (globalThis);
+        const cache = await caches.open(name);
+        await cache.put(part, new Response("ancienne copie privée"));
+      },
+      { name: LEGACY_CACHE, part: `/${PART}` },
+    );
     await installWorker(page);
     await installerCanalCoquille(page);
+  });
+
+  test("purge le cache utilisé avant la vérification des réponses publiques", async () => {
+    await expect.poll(() => artifactCacheNames(page)).not.toContain(LEGACY_CACHE);
   });
 
   test.afterAll(async () => {

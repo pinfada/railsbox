@@ -46,7 +46,7 @@ export const CACHE_PREFIX = "railsbox-artefacts";
  * ne change que si la façon d'y écrire change ; les caches d'un autre format
  * sont supprimés à l'activation du Service Worker.
  */
-export const CACHE_FORMAT = "v1";
+export const CACHE_FORMAT = "v2";
 
 /**
  * Sépare une URL d'artefact en base et extension, selon la convention de v86
@@ -122,30 +122,38 @@ export function isCacheableRequestShape({ method, rangeHeader }) {
   return method === "GET" && (rangeHeader === null || rangeHeader === undefined);
 }
 
+/** @param {Pick<Request, "credentials" | "headers" | "cache">} request */
+export function canUseArtifactCache(request) {
+  return (
+    request.credentials !== "include" &&
+    !request.headers.has("authorization") &&
+    !["no-store", "reload", "no-cache"].includes(request.cache)
+  );
+}
+
 /**
  * Une réponse mérite-t-elle d'être ÉCRITE dans le cache d'artefacts ?
  *
- * Trois refus, pour trois raisons distinctes :
- *
- *  - `status !== 200` : un 206 partiel est de toute façon refusé par Cache
- *    Storage, et une erreur n'a rien à faire dans un cache d'immuables.
- *  - `type === "opaque"` : le corps en est illisible, donc invérifiable.
- *  - `redirected` : LA réponse empoisonnée. `fetch` suit les redirections par
- *    défaut ; un portail captif, une page d'erreur d'hébergeur servie en 200
- *    ou une bascule de domaine rend alors un 200 lisible dont le corps est du
- *    HTML. L'écrire sous l'URL du morceau de disque, dans un cache « d'abord »
- *    sans revalidation, casse la sandbox jusqu'à ce que la CONFIGURATION
- *    change — le nom du cache dérivant d'elle, aucun rechargement de page ni
- *    `?fresh=1` ne la sauve. Un artefact immuable se sert à son URL exacte :
- *    tout détour est le signe qu'on ne parle plus au bon interlocuteur.
- *
- * Le champ `redirected` peut manquer (contextes de test, moteurs anciens) :
- * son absence ne vaut pas redirection, sans quoi plus rien ne serait caché.
- * @param {{ status?: number, type?: string, redirected?: boolean }} response
+ * Un cache indexé par URL peut survivre à la session. Le serveur doit donc
+ * déclarer explicitement l'artefact public, en plus de le servir directement.
+ * Seule la variation de compression est compatible avec cette clé.
+ * @param {{ status?: number, type?: string, redirected?: boolean, headers?: Headers }} response
  * @returns {boolean}
  */
-export function estArtefactCacheable({ status, type, redirected }) {
-  return status === 200 && type !== "opaque" && redirected !== true;
+export function estArtefactCacheable({ status, type, redirected, headers }) {
+  if (status !== 200 || type === "opaque" || redirected === true) return false;
+  const control = (headers?.get("cache-control") ?? "").toLowerCase();
+  // Les valeurs entre guillemets peuvent elles-mêmes contenir des virgules.
+  if (control.includes('"')) return false;
+  const directives = control.split(",");
+  if (!directives.some((directive) => directive.trim() === "public")) return false;
+  if (
+    directives.some((directive) => /^\s*(private|no-store|no-cache)(\s*=|\s*$)/.test(directive))
+  ) {
+    return false;
+  }
+  const vary = (headers?.get("vary") ?? "").toLowerCase().split(",");
+  return vary.every((header) => ["", "accept-encoding"].includes(header.trim()));
 }
 
 /**

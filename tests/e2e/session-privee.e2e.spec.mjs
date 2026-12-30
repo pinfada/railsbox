@@ -252,19 +252,19 @@ test.describe("Session expirée en plein boot", () => {
     expect(lecture.statut, "la lecture rejouée aboutit en 200").toBe(200);
     expect(lecture.premier, "et porte les VRAIS octets du morceau").toBe(OCTET);
 
-    // --- 6. Le cache ne contient que la réponse valide ---------------------
+    // Un 200 authentifié ne peut pas être resservi à la prochaine session.
+    await page.context().clearCookies();
+    await page.evaluate((cible) => {
+      void fetch(cible);
+    }, MORCEAU);
     await page.waitForFunction(
-      async ({ nom, cible }) => {
-        const cache = await /** @type {any} */ (globalThis).caches.open(nom);
-        return Boolean(await cache.match(cible));
-      },
-      { nom: cacheNameFor(CONFIG), cible: MORCEAU },
+      () =>
+        /** @type {any} */ (globalThis).__messages.filter((t) => t === "session-expiree").length ===
+        2,
+      undefined,
       { timeout: DELAI_CACHE_MS },
     );
-    expect(
-      await statutEnCache(page, MORCEAU),
-      "le cache ne doit porter que le 200, jamais le refus",
-    ).toBe(200);
+    expect(await statutEnCache(page, MORCEAU)).toBeNull();
   });
 
   test("le bord ne redirige JAMAIS un artefact refusé", async () => {

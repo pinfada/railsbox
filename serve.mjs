@@ -8,6 +8,12 @@ import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { extname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { looksLikeImmutableArtifact } from "./public/shared/artifact-cache.js";
+import {
+  isStaticResource,
+  ROOT_STATIC_ROOT,
+  STATIC_ASSETS_ROOT,
+} from "./public/shared/proxy-logic.js";
 import {
   COQUILLE_NUE_HTML,
   RANGE_HORS_FICHIER,
@@ -90,9 +96,13 @@ async function resolvePrecompressed(filePath, acceptEncoding) {
 // Les assets extraits de l'image sont fingerprintés : immuables par
 // construction, ils méritent un cache long — le reste reste en no-cache.
 function cacheHeadersFor(urlPath) {
-  return urlPath.startsWith("/disks/assets/")
-    ? { "Cache-Control": "public, max-age=31536000, immutable" }
-    : {};
+  if (SIMULATION.active && urlPath.startsWith("/disks/")) {
+    return { "Cache-Control": "private, no-store" };
+  }
+  if (urlPath.startsWith("/disks/assets/")) {
+    return { "Cache-Control": "public, max-age=31536000, immutable" };
+  }
+  return looksLikeImmutableArtifact(urlPath) ? { "Cache-Control": "public, max-age=0" } : {};
 }
 
 function sendPrecompressed(response, logicalPath, compressed, urlPath) {
@@ -239,6 +249,15 @@ async function handleRequest(request, response) {
   if (urlPath === null) {
     response.writeHead(404, { "Content-Type": "text/plain; charset=utf-8", ...ISOLATION_HEADERS });
     response.end(`Introuvable: ${requestedPath}`);
+    return;
+  }
+
+  if (
+    [STATIC_ASSETS_ROOT, ROOT_STATIC_ROOT].some((prefix) => urlPath.startsWith(prefix)) &&
+    !isStaticResource(urlPath)
+  ) {
+    response.writeHead(404, ISOLATION_HEADERS);
+    response.end("Ressource statique indisponible");
     return;
   }
 

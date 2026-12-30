@@ -110,6 +110,11 @@ test("prepareProxyHeaders n'impose pas de CSP aux réponses non-HTML", () => {
   assert.equal(headers.get("content-security-policy"), null);
 });
 
+test("prepareProxyHeaders protège un SVG ouvert comme document", () => {
+  const headers = prepareProxyHeaders([["content-type", "image/svg+xml"]], SELF, "/", true);
+  assert.match(headers.get("content-security-policy") ?? "", /frame-ancestors 'self'/);
+});
+
 test("prepareProxyHeaders tolère l'absence d'en-têtes", () => {
   const headers = prepareProxyHeaders(undefined, SELF);
   assert.equal(headers.get("cross-origin-embedder-policy"), "require-corp");
@@ -384,6 +389,8 @@ test("staticAssetPath refuse tout ce qui n'est pas un asset sûr", () => {
   assert.equal(staticAssetPath("/app/assets/"), null, "chemin vide");
   assert.equal(staticAssetPath("/app/assets/../secrets"), null, "traversée");
   assert.equal(staticAssetPath("/autre/assets/x.js"), null, "hors préfixe /app");
+  assert.equal(staticAssetPath("/app/assets/page.HTmL"), null);
+  assert.equal(staticAssetPath("/app/assets/logo.svg"), null);
 });
 
 // ── Publication sous un sous-répertoire (Pages de projet, ADR 0004) ────────
@@ -451,7 +458,7 @@ test("rootStaticPath sert un fichier racine que seul l'inventaire connaît", () 
 
   // Act / Assert
   assert.equal(rootStaticPath("/agrimer.json", "/", inventaire), "/disks/appstatic/agrimer.json");
-  assert.equal(rootStaticPath("/app/404.html", "/", inventaire), "/disks/appstatic/404.html");
+  assert.equal(rootStaticPath("/app/404.html", "/", inventaire), null);
   // Ce que l'image ne contient pas n'est pas inventé.
   assert.equal(rootStaticPath("/favicon.ico", "/", inventaire), null);
 });
@@ -490,6 +497,7 @@ test("parseRootStaticIndex revalide l'inventaire produit à partir d'une image t
       "/etc/passwd",
       "images/logo.png",
       "main.js",
+      "404.html",
       "sans-extension",
       "agrimer.json",
       42,
@@ -544,6 +552,10 @@ test("l'interdiction d'encadrement de l'application est levée, la protection re
 });
 
 test("relaxFrameAncestors ne touche qu'à sa directive", () => {
+  assert.equal(
+    relaxFrameAncestors("frame-ancestors 'none', script-src 'none'; frame-ancestors 'none'"),
+    "frame-ancestors 'self', script-src 'none'; frame-ancestors 'self'",
+  );
   assert.equal(
     relaxFrameAncestors("default-src 'self'; frame-ancestors https://ami.test; img-src *"),
     "default-src 'self'; frame-ancestors 'self'; img-src *",

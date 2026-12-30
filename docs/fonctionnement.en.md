@@ -85,11 +85,10 @@ produced **silent 404s**.
 
 The list of names to catch used to be hardcoded in the Service Worker. It could
 not know a third-party application's own: anything missing from it stayed an
-invisible hole. It no longer is. `tools/extract-assets.sh` now enumerates
-**every file at the root of the image's `public/`** — a small, closed-by-
-construction set; subdirectories (`assets/`, `images/`, `dist/`…) are not part of
-it — drops them into `disks/appstatic/` and writes an `index.json` inventory of
-what was actually extracted next to them. The Service Worker reads that
+invisible hole. `tools/extract-assets.sh` extracts approved static resource
+types from the root of the image's `public/` into `disks/appstatic/` and writes
+the `railsbox-index.json` inventory next to them. Active documents such as
+HTML, SVG and XML go through the VM under `/app/`. The Service Worker reads the
 inventory once and uses it as its allowlist, falling back to the historical list
 when the inventory is absent (sandbox built before it).
 
@@ -126,7 +125,7 @@ cache in Cache Storage**, cache-first:
 
 | Point | Choice |
 | --- | --- |
-| What is cached | the part-files of the split disks **and of the snapshot**, the kernel, the initrd — **and nothing beyond what the v86 configuration names** |
+| What is cached | the disk and snapshot parts, kernel and initrd named in the v86 configuration when the response explicitly declares `Cache-Control: public` and varies only by compression |
 | What is not | a snapshot published as a single file (a sandbox built before the split), which the page caches in IndexedDB anyway; a disk read via `Range` requests, whose 206 responses Cache Storage rejects; any request carrying a `Range` header |
 | Cache name | derived from the whole configuration, `builtAt` included. A configuration change switches to a fresh cache and deletes the old one. The rule came from application disk URLs being **stable across builds**; since [ADR 0007](docs/decisions/0007-versionnement-des-artefacts-par-empreinte.md) they carry a content fingerprint, but it still protects sandboxes published before it. |
 | Headers | **none are added.** Requests to Pages must stay "simple" in the CORS sense, otherwise they trigger a preflight the host cannot honour ([ADR 0001](docs/decisions/0001-distribution-artefacts.md)). The request is replayed as is, the response returned as is. |

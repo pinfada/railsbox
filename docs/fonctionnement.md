@@ -89,11 +89,11 @@ commencent pas par `/app` — et faisaient donc des **404 silencieux**.
 La liste des noms à rattraper était écrite en dur dans le Service Worker. Elle
 ne pouvait pas connaître ceux d'une application tierce : tout ce qui n'y
 figurait pas restait un trou invisible. Elle ne l'est plus.
-`tools/extract-assets.sh` relève **chaque fichier présent à la racine du
-`public/` de l'image** — un ensemble petit et clos par construction, les
-sous-répertoires (`assets/`, `images/`, `dist/`…) n'en font pas partie — les
-dépose dans `disks/appstatic/` et écrit à côté un inventaire `index.json` de ce
-qui a réellement été extrait. Le Service Worker lit cet inventaire une fois et
+`tools/extract-assets.sh` relève **les ressources statiques autorisées à la
+racine du `public/` de l'image**. Les documents actifs comme HTML, SVG et XML
+passent par la VM sous `/app/`. Les fichiers racine retenus sont déposés dans
+`disks/appstatic/` avec l'inventaire
+`railsbox-index.json`. Le Service Worker lit cet inventaire une fois et
 s'en sert d'allowlist ; il retombe sur sa liste historique quand l'inventaire
 est absent (sandbox construite avant lui).
 
@@ -133,7 +133,7 @@ Storage**, en stratégie « cache d'abord » :
 
 | Point | Choix |
 | --- | --- |
-| Ce qui est mis en cache | les fichiers-parties des disques découpés **et de l'instantané**, le noyau, l'initrd — **et rien d'autre que ce qui est nommé dans la configuration v86** |
+| Ce qui est mis en cache | les fichiers-parties des disques et de l'instantané, le noyau et l'initrd nommés dans la configuration v86, si la réponse déclare explicitement `Cache-Control: public` et ne varie que sur la compression |
 | Ce qui ne l'est pas | un instantané publié d'un seul tenant (sandbox d'avant le découpage), qui est de toute façon mis en cache par la page dans IndexedDB ; un disque lu par requêtes `Range`, dont les réponses 206 sont refusées par Cache Storage ; toute requête portant un en-tête `Range` |
 | Nom du cache | dérivé de la configuration entière, `builtAt` compris. Un changement de configuration bascule sur un cache neuf et supprime l'ancien. La règle est née d'URL de disque applicatif **stables d'une construction à l'autre** ; depuis l'[ADR 0007](docs/decisions/0007-versionnement-des-artefacts-par-empreinte.md) elles portent l'empreinte du contenu, mais elle protège encore les sandboxes publiées avant. |
 | En-têtes | **aucun n'est ajouté.** Les requêtes vers Pages doivent rester « simples » au sens CORS, sous peine d'un préflight que l'hébergeur ne sait pas honorer ([ADR 0001](docs/decisions/0001-distribution-artefacts.md)). La requête est réémise telle quelle, la réponse rendue telle quelle. |

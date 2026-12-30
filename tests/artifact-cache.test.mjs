@@ -7,9 +7,11 @@ import assert from "node:assert/strict";
 
 import {
   CACHE_PREFIX,
+  CACHE_FORMAT,
   artifactSignature,
   artifactUrlOfPart,
   cacheNameFor,
+  canUseArtifactCache,
   estArtefactCacheable,
   fnv1a,
   immutableArtifacts,
@@ -102,9 +104,37 @@ test("isCacheableRequestShape exige un GET sans Range", () => {
 
 // --- Décision d'ÉCRIRE la réponse obtenue ----------------------------------
 
-test("estArtefactCacheable n'accepte qu'un 200 lisible obtenu SANS redirection", () => {
-  assert.equal(estArtefactCacheable({ status: 200, type: "basic", redirected: false }), true);
-  assert.equal(estArtefactCacheable({ status: 200, type: "cors", redirected: false }), true);
+const PUBLIC_HEADERS = new Headers({ "Cache-Control": "public, max-age=600" });
+
+test("canUseArtifactCache écarte les requêtes authentifiées ou sans cache", () => {
+  const url = `${BASE_HREF}disks/demo.ext2.zst`;
+  assert.equal(canUseArtifactCache(new Request(url)), true);
+  for (const init of /** @type {RequestInit[]} */ ([
+    { credentials: "include" },
+    { headers: { Authorization: "Bearer demo" } },
+    { cache: "no-store" },
+    { cache: "reload" },
+    { cache: "no-cache" },
+  ])) {
+    assert.equal(canUseArtifactCache(new Request(url, init)), false);
+  }
+});
+
+test("estArtefactCacheable n'accepte qu'un 200 public et lisible obtenu SANS redirection", () => {
+  assert.equal(estArtefactCacheable({ status: 200, type: "basic", headers: PUBLIC_HEADERS }), true);
+  assert.equal(estArtefactCacheable({ status: 200, type: "cors", headers: PUBLIC_HEADERS }), true);
+  assert.equal(estArtefactCacheable({ status: 200, type: "basic" }), false);
+
+  for (const headers of [
+    new Headers({ "Cache-Control": "max-age=600" }),
+    new Headers({ "Cache-Control": "public, no-store" }),
+    new Headers({ "Cache-Control": "public, private" }),
+    new Headers({ "Cache-Control": 'extension="a, public, b"' }),
+    new Headers({ "Cache-Control": "public", Vary: "Accept-Encoding, Cookie" }),
+    new Headers({ "Cache-Control": "public", Vary: "Authorization" }),
+  ]) {
+    assert.equal(estArtefactCacheable({ status: 200, type: "basic", headers }), false);
+  }
 });
 
 test("estArtefactCacheable refuse une réponse qui n'est pas un 200", () => {
@@ -120,7 +150,10 @@ test("estArtefactCacheable refuse une réponse opaque, illisible", () => {
   // Une opaque annonce toujours status 0 ; le cas ci-dessous n'existe pas dans
   // un navigateur, il vérifie seulement qu'aucune des deux conditions ne
   // rattrape l'autre.
-  assert.equal(estArtefactCacheable({ status: 200, type: "opaque", redirected: false }), false);
+  assert.equal(
+    estArtefactCacheable({ status: 200, type: "opaque", headers: PUBLIC_HEADERS }),
+    false,
+  );
 });
 
 test("estArtefactCacheable refuse un 200 obtenu APRÈS une redirection suivie", () => {
@@ -129,14 +162,16 @@ test("estArtefactCacheable refuse un 200 obtenu APRÈS une redirection suivie", 
   // `fetch` suit tout seul. La réponse rendue est un 200 lisible — mais son
   // corps est cette page, et l'écrire sous l'URL du morceau de disque fige la
   // sandbox jusqu'à changement de configuration.
-  assert.equal(estArtefactCacheable({ status: 200, type: "basic", redirected: true }), false);
-  assert.equal(estArtefactCacheable({ status: 200, type: "cors", redirected: true }), false);
+  assert.equal(
+    estArtefactCacheable({ status: 200, redirected: true, headers: PUBLIC_HEADERS }),
+    false,
+  );
 });
 
 test("estArtefactCacheable tolère un « redirected » absent", () => {
   // Certains contextes de test (et de vieux moteurs) ne posent pas le champ :
   // son absence ne doit pas valoir redirection, sinon plus rien n'est caché.
-  assert.equal(estArtefactCacheable({ status: 200, type: "basic" }), true);
+  assert.equal(estArtefactCacheable({ status: 200, type: "basic", headers: PUBLIC_HEADERS }), true);
 });
 
 // --- Inventaire des artefacts d'une configuration --------------------------
@@ -244,7 +279,10 @@ test("changer d'instantané change le nom du cache", () => {
 
 test("cacheNameFor est stable pour une même configuration", () => {
   assert.equal(cacheNameFor(productionConfig()), cacheNameFor(productionConfig()));
-  assert.match(cacheNameFor(productionConfig()), /^railsbox-artefacts-v1-demo-[0-9a-f]{8}$/);
+  assert.match(
+    cacheNameFor(productionConfig()),
+    new RegExp(`^railsbox-artefacts-${CACHE_FORMAT}-demo-[0-9a-f]{8}$`),
+  );
 });
 
 test("cacheNameFor change dès qu'un champ d'identité change", () => {
@@ -272,7 +310,7 @@ test("cacheNameFor refuse une configuration sans disque", () => {
 
 test("cacheNameFor reste lisible même sans nom exploitable", () => {
   const name = cacheNameFor({ disk: "/disks/x.ext2", name: "  ***  " });
-  assert.match(name, /^railsbox-artefacts-v1-sandbox-[0-9a-f]{8}$/);
+  assert.match(name, new RegExp(`^railsbox-artefacts-${CACHE_FORMAT}-sandbox-[0-9a-f]{8}$`));
 });
 
 test("fnv1a produit huit chiffres hexadécimaux stables", () => {
@@ -291,7 +329,11 @@ test("staleFormatCacheNames ne vise que les formats antérieurs", () => {
   const names = [
     `${CACHE_PREFIX}-v0-demo-deadbeef`,
     `${CACHE_PREFIX}-v1-demo-deadbeef`,
+    `${CACHE_PREFIX}-${CACHE_FORMAT}-demo-deadbeef`,
     "rib-v86-snapshots",
   ];
-  assert.deepEqual(staleFormatCacheNames(names), [`${CACHE_PREFIX}-v0-demo-deadbeef`]);
+  assert.deepEqual(staleFormatCacheNames(names), [
+    `${CACHE_PREFIX}-v0-demo-deadbeef`,
+    `${CACHE_PREFIX}-v1-demo-deadbeef`,
+  ]);
 });

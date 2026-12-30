@@ -1062,7 +1062,8 @@ function reprendreApresSession() {
  * @param {unknown} id identifiant de la demande, à renvoyer tel quel
  */
 function sendDocumentCookies(id) {
-  commander({ type: "cookies-document", id, cookie: document.cookie });
+  const cookie = window.location.pathname === SHELL_PATH ? document.cookie : "";
+  commander({ type: "cookies-document", id, cookie });
 }
 
 /** @param {Record<string, any> | null} config */
