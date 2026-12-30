@@ -75,6 +75,17 @@ with a dummy value, in `env:`. Three details:
 - `env_assume_public:` covers these variables too, unless `env:` declares the same
   one with another value: that value is the one you accepted publishing.
 
+**So do registry files at the application root.** `.npmrc`, `.yarnrc.yml` and
+`.netrc` only serve to install packages: the build erases them from the disk, and
+the report flags the token they hold (`[jeton-registre-ecarte]`). `.bundle/config`,
+which Bundler reads again inside the VM, follows the `.env*` rule: a gem source
+credential refuses the build. `exclude: [.bundle/config]` is enough, the image
+already configures Bundler without it.
+
+> **Already published a sandbox with a committed token?** Earlier versions of
+> railsbox shipped these four files. Treat the token as public: revoke it.
+> Rebuilding replaces the sandbox online, not the copies already downloaded.
+
 `assets.output` accepts only paths **relative** to the application root, with no
 `..`, no absolute path and no character a shell could interpret: these values
 come from a third-party repository and end up in build commands. Anything that

@@ -87,6 +87,18 @@ factice, dans `env:`. Trois précisions :
 - `env_assume_public:` couvre aussi ces variables, sauf si `env:` déclare la même
   avec une autre valeur : c'est cette valeur-là que vous avez assumée.
 
+**Les fichiers de registre aussi, à la racine de l'application.** `.npmrc`,
+`.yarnrc.yml` et `.netrc` ne servent qu'à installer des paquets : la construction
+les efface du disque, et le rapport signale le jeton qu'ils portent
+(`[jeton-registre-ecarte]`). `.bundle/config`, que Bundler relit dans la VM, suit
+la règle des `.env*` : un identifiant de source de gems refuse la construction.
+`exclude: [.bundle/config]` suffit, l'image règle déjà Bundler sans lui.
+
+> **Vous aviez déjà publié une sandbox avec un jeton versionné ?** Les versions
+> antérieures de railsbox livraient ces quatre fichiers. Tenez le jeton pour
+> public : révoquez-le. Reconstruire remplace la sandbox en ligne, pas les copies
+> déjà téléchargées.
+
 `assets.output` n'accepte que des chemins **relatifs** à la racine de
 l'application, sans `..`, sans chemin absolu et sans caractère qu'un shell
 pourrait interpréter : ces valeurs viennent d'un dépôt tiers et finissent dans

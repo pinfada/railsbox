@@ -6,13 +6,17 @@
 // `config/master.key` ou un `.env.production` versionnés dans un dépôt PRIVÉ
 // devenaient publics sans qu'une ligne du rapport ne le dise.
 //
-// Deux traitements, parce que l'application n'a pas le même besoin des deux :
+// Trois traitements, parce que l'application n'a pas le même besoin des trois :
 //   · les CLÉS de credentials sont écartées d'office. Une paire jetable les
 //     remplace (build-v86-image/credentials-jetables.mjs) : rien ne casse, on
 //     informe ;
-//   · un `.env*` peut porter un réglage sans lequel l'application ne démarre
-//     pas. L'écarter en silence déplacerait la panne au milieu du build. La
-//     construction est donc REFUSÉE, et c'est le mainteneur qui tranche.
+//   · `.npmrc`, `.yarnrc.yml` et `.netrc` ne servent qu'à installer des paquets.
+//     La construction les efface du disque une fois finie
+//     (build-v86-image/base/app.Dockerfile) : on informe aussi ;
+//   · un `.env*` ou un `.bundle/config` peut porter un réglage que l'application
+//     relit au démarrage. L'écarter en silence déplacerait la panne au milieu du
+//     build. La construction est donc REFUSÉE, et c'est le mainteneur qui
+//     tranche.
 //
 // Ce module ne cite jamais une valeur : le rapport part dans des journaux de CI.
 import { readdirSync, realpathSync, statSync } from "node:fs";
@@ -48,13 +52,54 @@ const AFFECTATION = /^\s*(?:export\s+)?([\w.]+)\s*(?:=|:\s)(.*)$/;
 /**
  * Valeurs qui ne divulguent rien : trop courtes pour un vrai secret (`true`,
  * `3600`, `dummy`), renvois (`${AUTRE}`, `$(commande)`, `op://…`), valeurs déjà
- * chiffrées (dotenvx, sops), mots de passe de démonstration notoires.
+ * chiffrées (dotenvx, sops), mots de passe de démonstration notoires, et celui
+ * que GitHub attend, constant, derrière un jeton.
  */
 const ANODINE =
-  /^(?:.{0,5}|\$\{?\w+\}?|\$\(.*\)|op:\/\/.*|<.*>|encrypted:.*|ENC\[.*|postgres|password|secret|change[-_ ]?me)$/i;
+  /^(?:.{0,5}|\$\{?\w+\}?|\$\(.*\)|op:\/\/.*|<.*>|encrypted:.*|ENC\[.*|postgres|password|secret|change[-_ ]?me|x-oauth-basic)$/i;
 
 /** Gabarits laissés à remplir : « sk_test_xxxxxxxx », « your_api_key_here ». */
 const GABARIT = /x{4,}|(?:your|votre)[-_ ]|example|placeholder/i;
+
+/** Ce que base/app.Dockerfile efface du disque : les deux listes vont ensemble. */
+const EFFACES_DU_DISQUE = Object.freeze([".npmrc", ".yarnrc.yml", ".netrc"]);
+
+/**
+ * Où chaque gestionnaire de paquets range les identifiants de ses registres : ce
+ * qui sépare deux réglages, la forme d'un réglage (nom, valeur), et les noms qui
+ * portent un identifiant.
+ *
+ * Bundler prend pour nom l'HÔTE du registre, « __ » valant un point :
+ * `BUNDLE_GEMS__FIXTURE__IO`. Des réglages ordinaires s'écrivent pareil. Ceux qui
+ * sont exclus ici sont ceux que Bundler lui-même affiche sans les masquer
+ * (`Settings#is_string`).
+ */
+const REGISTRES = Object.freeze({
+  ".npmrc": {
+    separateur: /[\r\n]/,
+    reglage: /^(?:[^;#=]*:)?([^;#=:]+)=([^;]*)/,
+    identifiant: /^_(?:authToken|auth|password)$/,
+  },
+  ".yarnrc.yml": {
+    separateur: /[\r\n{},]/,
+    reglage: /^\s*["']?([\w-]+)["']?\s*:\s(.*)/,
+    identifiant: /^npmAuth(?:Token|Ident)$/,
+  },
+  ".netrc": {
+    separateur: /\s(?=(?:machine|login|password)\s)/,
+    reglage: /^\s*(\w+)\s+(.*)/,
+    identifiant: /^password$/,
+  },
+  ".bundle/config": {
+    separateur: /[\r\n]/,
+    reglage: /^([^#]+?):\s(.*)/,
+    identifiant:
+      /^BUNDLE_(?!(?:BUILD|CREDENTIAL_STORE|LOCAL|MIRROR)__|GEM__(?:CI|GITHUB_USERNAME|LINTER|RUBOCOP|TEST)$).*(?:[^_]__[^_]|:\/\/)/,
+  },
+});
+
+/** Renvoi à l'environnement : `${JETON}`, `${JETON?}`, ou `${JETON:-repli}`. */
+const RENVOI = /\$\{(\w+)\??(?::?-([^{}]*))?\}/g;
 
 /**
  * Relève les clés de credentials présentes dans un arbre applicatif.
@@ -79,44 +124,78 @@ export function clesDeCredentials(racine) {
 }
 
 /**
- * Lit les affectations d'un fichier dotenv, ligne à ligne. Une valeur citée qui
- * court sur plusieurs lignes n'est lue que jusqu'à la première : l'en-tête d'une
- * clé PEM y suffit.
+ * Lit les affectations d'un fichier, ligne à ligne pour un dotenv. Une valeur
+ * citée qui court sur plusieurs lignes n'est lue que jusqu'à la première :
+ * l'en-tête d'une clé PEM y suffit.
  * @param {string} texte contenu du fichier
+ * @param {RegExp} [separateur] ce qui sépare deux affectations
+ * @param {RegExp} [motif] forme d'une affectation : nom, puis valeur
  * @returns {[string, string][]} couples nom, valeur
  */
-function lireAffectations(texte) {
+function lireAffectations(texte, separateur = /\r?\n/, motif = AFFECTATION) {
   /** @type {[string, string][]} */
   const affectations = [];
-  for (const ligne of texte.split(/\r?\n/)) {
-    const [, variable, reste] = AFFECTATION.exec(ligne) ?? [];
+  for (const ligne of texte.split(separateur)) {
+    const [, variable, reste] = motif.exec(ligne) ?? [];
     if (variable === undefined) continue;
     const brute = reste.trim();
     const citee = /^(["'])(.*?)(?:\1|$)/.exec(brute)?.[2];
-    affectations.push([variable, citee ?? brute.replace(/(?:^|\s)#.*$/, "").trim()]);
+    affectations.push([variable.trim(), citee ?? brute.replace(/(?:^|\s)#.*$/, "").trim()]);
   }
   return affectations;
 }
 
 /**
+ * Lit les réglages d'un fichier de registre. Un renvoi à l'environnement y est
+ * réduit à son nom (`$JETON`), sauf repli porteur d'un chiffre : `:-jeton-absent`
+ * est un mot laissé là, pas un jeton.
+ * @param {string} nom nom du fichier, clé de REGISTRES
+ * @param {string} texte contenu du fichier
+ * @returns {[string, string][]} couples nom, valeur
+ */
+function lireRegistre(nom, texte) {
+  const { separateur, reglage } = REGISTRES[nom];
+  const litteral = texte.replace(RENVOI, (_, variable, repli = "") =>
+    /\d/.test(repli) ? repli : `$${variable}`,
+  );
+  return lireAffectations(litteral, separateur, reglage).map(([cle, valeur]) => [
+    cle,
+    partieSecrete(valeur),
+  ]);
+}
+
+/**
+ * Isole le secret d'un identifiant de registre : le mot de passe de
+ * « utilisateur:motdepasse », ou le jeton que GitHub et Gemfury placent à gauche.
+ * @param {string} identifiant valeur lue
+ * @returns {string} partie secrète ; une URL est rendue telle quelle
+ */
+function partieSecrete(identifiant) {
+  if (identifiant.includes("://")) return identifiant;
+  const [, gauche, droite] = /^([^:]*):?(.*)/.exec(identifiant);
+  return droite === "" || droite === "x-oauth-basic" ? gauche : droite;
+}
+
+/**
  * Dit pourquoi une affectation ressemble à un secret.
- * @param {string} variable nom de la variable
+ * @param {boolean} annonce vrai si le nom, à lui seul, annonce un secret
  * @param {string} valeur valeur lue
  * @param {boolean} partage vrai pour un modèle ou un fichier de test
  * @returns {string|null} précision à afficher (vide quand le nom suffit), ou `null`
  */
-function precision(variable, valeur, partage) {
+function precision(annonce, valeur, partage) {
   const motDePasse = motDePasseDansUrl(valeur);
   const secret = motDePasse ?? valeur;
   if (ANODINE.test(secret) || GABARIT.test(secret)) return null;
   if (looksLikeSecretValue(valeur)) return "forme d'un jeton connu";
   if (partage) return null;
   if (motDePasse !== null) return "URL avec mot de passe";
-  return secretNameHint(variable) === null ? null : "";
+  return annonce ? "" : null;
 }
 
 /**
- * Variables d'un fichier `.env*` qui ressemblent à des secrets.
+ * Variables d'un fichier `.env*` ou d'un fichier de registre qui ressemblent à
+ * des secrets.
  *
  * `env_assume_public:` les couvre par leur nom, comme dans le bloc `env:`. Une
  * exception : quand `env:` déclare la même variable avec une AUTRE valeur, c'est
@@ -129,14 +208,22 @@ function precision(variable, valeur, partage) {
 export function variablesSuspectes(nom, texte, { env = {}, assumePublic = [] } = {}) {
   /** @type {Set<string>} */
   const suspectes = new Set();
-  for (const [variable, valeur] of lireAffectations(texte)) {
-    let raison = precision(variable, valeur, FICHIER_PARTAGE.test(nom));
+  const registre = REGISTRES[nom];
+  const affectations = registre ? lireRegistre(nom, texte) : lireAffectations(texte);
+  for (const [variable, valeur] of affectations) {
+    // Une adresse de registre n'est un identifiant que par son mot de passe.
+    const annonce = registre
+      ? registre.identifiant.test(variable) && !valeur.includes("://")
+      : secretNameHint(variable) !== null;
+    let raison = precision(annonce, valeur, FICHIER_PARTAGE.test(nom));
     if (raison === null) continue;
     if (assumePublic.includes(variable)) {
       if (!Object.hasOwn(env, variable) || env[variable] === valeur) continue;
       raison = "autre valeur que celle assumée dans env:";
     }
-    suspectes.add(raison === "" ? variable : `${variable} (${raison})`);
+    // Une adresse en guise de nom (Bundler l'admet) peut porter un mot de passe.
+    const affiche = variable.replace(/:\/\/.*/, "://…");
+    suspectes.add(raison === "" ? affiche : `${affiche} (${raison})`);
   }
   return [...suspectes];
 }
@@ -200,20 +287,42 @@ export async function fichiersSecretsFindings(
   }
 
   /** @type {Record<string, string[]>} */
+  const effaces = {};
+  /** @type {Record<string, string[]>} */
   const suspects = {};
-  for (const nom of (await nomsFichiersEnv(appDir)).filter(estLivre)) {
+  const candidats = [...(await nomsFichiersEnv(appDir)), ...Object.keys(REGISTRES)];
+  for (const nom of candidats.filter(estLivre)) {
     const texte = (await readOptionalFile(join(appDir, nom))) ?? "";
     const variables = variablesSuspectes(nom, texte, { env: manifest.env, assumePublic });
-    if (variables.length > 0) suspects[nom] = variables;
+    if (variables.length === 0) continue;
+    (EFFACES_DU_DISQUE.includes(nom) ? effaces : suspects)[nom] = variables;
   }
+  /** @param {Record<string, string[]>} releve */
+  const detail = (releve) =>
+    Object.entries(releve)
+      .map(([nom, variables]) => `${nom} : ${variables.join(", ")}`)
+      .join(" ; ");
+
+  if (Object.keys(effaces).length > 0) {
+    findings.push(
+      createFinding(
+        ci ? SEVERITY.WARNING : SEVERITY.INFO,
+        "jeton-registre-ecarte",
+        `Identifiants de registre relevés — ${detail(effaces)}. Ces fichiers ne servent qu'à ` +
+          "installer des paquets : la construction les efface du disque applicatif, que chaque " +
+          "visiteur télécharge.",
+        { files: effaces },
+      ),
+    );
+  }
+
   const fichiers = Object.keys(suspects);
   if (fichiers.length > 0) {
-    const detail = fichiers.map((nom) => `${nom} : ${suspects[nom].join(", ")}`).join(" ; ");
     findings.push(
       createFinding(
         SEVERITY.BLOCKING,
         "fichier-env-secret",
-        `Des valeurs ressemblent à des secrets — ${detail}. L'arbre de l'application est ` +
+        `Des valeurs ressemblent à des secrets — ${detail(suspects)}. L'arbre de l'application est ` +
           "recopié sur le disque applicatif, que le navigateur de chaque visiteur télécharge : " +
           "construire, ce serait les publier. Pour les écarter, dans railsbox.yml : " +
           `exclude: [${[...exclus, ...fichiers].join(", ")}]`,

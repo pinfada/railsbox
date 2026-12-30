@@ -582,3 +582,16 @@ mkdir -p /app/.railsbox
 } > /app/.railsbox/app-env.sh
 chmod 600 /app/.railsbox/app-env.sh
 RIB_APP_ENV
+
+# Fichiers de registre : un jeton versionné peut y vivre, et ce disque est PUBLIC.
+# Ils ne servent qu'à installer des paquets, ce que l'étage amd64 a fait sur sa
+# propre copie. Le guest n'a ni npm ni yarn, et rien ne les ouvre au démarrage :
+# mesuré le 30/12/2026 sur la démonstration, aucun des 81 199 accès relevés par
+# strace (start-app.sh, puis cinq pages) ne les vise.
+#
+# `.bundle/config` n'est PAS du lot : Bundler le relit à chaque démarrage. C'est
+# l'analyse qui refuse la construction quand il porte un identifiant
+# (tools/detect/fichiers-secrets.mjs).
+#
+# EN DERNIER : une étape ajoutée plus bas pourrait les remettre.
+RUN rm -rf .npmrc .yarnrc.yml .netrc
