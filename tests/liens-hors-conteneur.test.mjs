@@ -159,6 +159,19 @@ test("un /app devenu lien symbolique refuse la construction", () => {
   assert.match(journal, /✗ \/app est un lien symbolique/);
 });
 
+test("un /app/.railsbox devenu lien symbolique ne fait rien effacer sur l'hôte", () => {
+  // Le script y lit un marqueur, puis l'efface : à travers le lien, c'est un
+  // fichier de l'hôte qui disparaissait.
+  ecrire(join(atelier, "hote-marqueur"), { "base-vide": FICHIER_DE_L_HOTE });
+  const { status, journal, disque } = construire("lien-marqueur", (conteneur) =>
+    symlinkSync(join(atelier, "hote-marqueur"), join(conteneur, "app/.railsbox")),
+  );
+  assert.equal(existsSync(join(atelier, "hote-marqueur/base-vide")), true);
+  assert.equal(disque, null);
+  assert.equal(status, 1, journal);
+  assert.match(journal, /✗ \/app\/\.railsbox est un lien symbolique/);
+});
+
 test("un rapport d'assets devenu lien symbolique refuse la construction", () => {
   const { status, journal, disque } = construire("lien-rapport", (_, etage) =>
     symlinkSync(join(atelier, "hote/prive.txt"), join(etage, ".railsbox-hors-export")),
