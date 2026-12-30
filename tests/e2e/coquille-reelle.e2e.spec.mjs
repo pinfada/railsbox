@@ -112,7 +112,8 @@ function conserve(page) {
         const lecture = ouverture.result.transaction("states").objectStore("states").getAll();
         lecture.onsuccess = () => {
           ouverture.result.close();
-          resoudre(lecture.result.map((etat) => new TextDecoder().decode(etat)));
+          const etats = lecture.result.filter((valeur) => valeur instanceof vue.ArrayBuffer);
+          resoudre(etats.map((etat) => new TextDecoder().decode(etat)));
         };
       };
     });
@@ -227,7 +228,7 @@ test.describe("Une distribution privée ne laisse aucun instantané sur le poste
   test("la mémoire de la VM n'y est jamais écrite", async ({ page }) => {
     await saisirLaValeur(page, { headers: PRIVEE });
     await appliquer(page);
-    await expect(journal(page)).toContainText(/instantané (sauvegardé|non conservé)/);
+    await expect(journal(page)).toContainText(/[Ii]nstantané (non )?(sauvegardé|conservé)/);
     expect((await conserve(page)).instantanes).toEqual([]);
   });
 
@@ -311,6 +312,82 @@ test.describe("Une distribution privée ne laisse aucun instantané sur le poste
     await page.evaluate(() => /** @type {any} */ (globalThis).__relacher());
     await expect(journal(page)).toContainText(/[Ii]nstantané (sauvegardé|non sauvegardé)/);
     expect((await conserve(page)).instantanes).toEqual([]);
+  });
+
+  test("un autre onglet, resté sur l'ancienne réponse, ne réécrit rien", async ({
+    page,
+    context,
+  }) => {
+    // L'onglet évincé se recharge ; tant que le réseau n'a pas répondu, son
+    // document vit encore et sa capture peut aboutir APRÈS l'effacement.
+    await page.addInitScript(() => {
+      const vue = /** @type {any} */ (globalThis);
+      vue.__instantaneRetenu = new Promise((resoudre) => {
+        vue.__signal = new vue.BroadcastChannel("relacher");
+        vue.__signal.onmessage = resoudre;
+      });
+    });
+    await servirCoquilleReelle(context, { reponse: { headers: PAGES } });
+    await page.goto("/");
+    await expect(journal(page)).toContainText("Sauvegarde de l'instantané");
+
+    await servirCoquilleReelle(context, { reponse: { headers: PRIVEE } });
+    const suivant = await context.newPage();
+    await suivant.goto("/");
+    await context.route(suivant.url(), () => {});
+    await suivant.getByRole("button", { name: "Reprendre la sandbox dans cet onglet" }).click();
+    await attendreApplication(suivant);
+    await expect(journal(suivant)).toContainText("instantané non conservé");
+
+    await suivant.evaluate(() => {
+      new /** @type {any} */ (globalThis).BroadcastChannel("relacher").postMessage("");
+    });
+    // Rien n'annonce une écriture qui n'a pas lieu : on lui laisse le temps.
+    await suivant.waitForTimeout(700);
+    expect((await conserve(suivant)).instantanes).toEqual([]);
+    await context.unroute(suivant.url());
+  });
+
+  test("une copie dont la lecture est déjà partie n'est pas restaurée", async ({ page }) => {
+    // Avec une valeur saisie : sa clé est lue la première, donc avant l'effacement.
+    await saisirLaValeur(page, { headers: PAGES });
+    await appliquer(page);
+    await expect(journal(page)).toContainText("instantané sauvegardé");
+    await page.addInitScript(() => {
+      const vue = /** @type {any} */ (globalThis);
+      if (vue !== vue.top) return;
+      // Occupe le magasin : la lecture de la coquille attend derrière.
+      const ouverture = vue.indexedDB.open("rib-v86-snapshots", 1);
+      ouverture.onsuccess = () => {
+        const magasin = ouverture.result.transaction("states", "readwrite").objectStore("states");
+        const retenir = () => {
+          if (!vue.__liberer) magasin.get("rien").onsuccess = retenir;
+        };
+        retenir();
+      };
+      const transaction = vue.IDBDatabase.prototype.transaction;
+      vue.IDBDatabase.prototype.transaction = function (...args) {
+        if (this.name === "rib-v86-snapshots" && args.length === 1) vue.__lectureEnFile = true;
+        return transaction.apply(this, args);
+      };
+    });
+    await page.reload();
+    await page.waitForFunction(() => /** @type {any} */ (globalThis).__lectureEnFile);
+    await perdreLaSession(page);
+    await page.evaluate(() => {
+      /** @type {any} */ (globalThis).__liberer = true;
+    });
+    await expect(journal(page)).toContainText(/instantané local trouvé|aucun instantané/);
+    await expect(journal(page)).not.toContainText("instantané local trouvé");
+  });
+
+  test("après un passage en privé, une sandbox redevenue publique garde sa copie", async ({
+    page,
+  }) => {
+    await servirCoquilleReelle(page.context(), { reponse: { headers: PRIVEE } });
+    await page.goto("/");
+    await expect(journal(page)).toContainText("instantané non conservé");
+    await laisserUneCopie(page);
   });
 
   test("une copie impossible à effacer n'est pas relue pour autant", async ({ page }) => {

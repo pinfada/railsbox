@@ -79,6 +79,11 @@ const valuelessKey = (key) => `sans-valeur:${key}`;
 // Vrai dès que la distribution se révèle privée, et jusqu'à la fermeture de la
 // page. Voir interdireInstantanes().
 let instantanesInterdits = false;
+// Date du dernier passage en privé, rangée à côté des instantanés pour les AUTRES
+// onglets : l'un d'eux peut finir une capture après l'effacement. Ce module est
+// chargé juste après la lecture de v86-config.json, dont il date la réponse.
+const CLE_INTERDICTION = "interdiction";
+const REPONSE_LUE_LE = Date.now();
 
 /**
  * @param {{
@@ -464,7 +469,7 @@ function snapshotOpenDb() {
  */
 export function interdireInstantanes() {
   instantanesInterdits = true;
-  return snapshotDelete();
+  return snapshotDelete((store) => store.put(Date.now(), CLE_INTERDICTION));
 }
 
 async function snapshotGet(key) {
@@ -476,7 +481,9 @@ async function snapshotGet(key) {
       request.onsuccess = () => resolve(request.result ?? null);
       request.onerror = () => reject(request.error);
     });
-  return (await read(key)) ?? read(valuelessKey(key));
+  const found = (await read(key)) ?? (await read(valuelessKey(key)));
+  // Relu : la session a pu être refusée pendant la lecture.
+  return instantanesInterdits ? null : found;
 }
 
 /**
@@ -491,9 +498,17 @@ async function snapshotPut(key, buffer) {
   if (instantanesInterdits) throw new Error("distribution privée");
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(SNAPSHOT_STORE, "readwrite");
-    // Un seul instantané conservé : on purge avant d'écrire (clés = configs).
-    transaction.objectStore(SNAPSHOT_STORE).clear();
-    transaction.objectStore(SNAPSHOT_STORE).put(buffer, key);
+    const store = transaction.objectStore(SNAPSHOT_STORE);
+    const interdiction = store.get(CLE_INTERDICTION);
+    interdiction.onsuccess = () => {
+      if (interdiction.result >= REPONSE_LUE_LE) {
+        reject(new Error("distribution devenue privée dans un autre onglet"));
+        return;
+      }
+      // Un seul instantané conservé : on purge avant d'écrire (clés = configs).
+      store.clear();
+      store.put(buffer, key);
+    };
     transaction.oncomplete = () => resolve();
     transaction.onerror = () => reject(transaction.error);
   });
@@ -510,19 +525,26 @@ async function snapshotKeepOnly(keptKey) {
     const store = transaction.objectStore(SNAPSHOT_STORE);
     const keys = store.getAllKeys();
     keys.onsuccess = () => {
-      for (const key of keys.result) if (key !== keptKey) store.delete(key);
+      for (const key of keys.result) {
+        if (key !== keptKey && key !== CLE_INTERDICTION) store.delete(key);
+      }
     };
     transaction.oncomplete = () => resolve();
     transaction.onerror = () => reject(transaction.error);
   });
 }
 
-/** @returns {Promise<void>} */
-async function snapshotDelete() {
+/**
+ * @param {(store: IDBObjectStore) => void} [ensuite] écriture de la même transaction
+ * @returns {Promise<void>}
+ */
+async function snapshotDelete(ensuite = () => {}) {
   const db = await snapshotOpenDb();
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(SNAPSHOT_STORE, "readwrite");
-    transaction.objectStore(SNAPSHOT_STORE).clear();
+    const store = transaction.objectStore(SNAPSHOT_STORE);
+    store.clear();
+    ensuite(store);
     transaction.oncomplete = () => resolve();
     transaction.onerror = () => reject(transaction.error);
   });
