@@ -466,3 +466,61 @@ test("un artefact HORS configuration est retenu lui aussi", async () => {
     worker.fermer();
   }
 });
+
+test("un refus reçu sans canal est annoncé dès qu'une coquille répond", async () => {
+  // Le navigateur tue le worker inactif. S'il renaît sur une lecture refusée, il
+  // n'a personne à prévenir : la coquille ne saurait jamais que la session est
+  // perdue, et n'effacerait rien.
+  const worker = await chargerWorker({ scope: SCOPE, repondre: () => refus() });
+  worker.poserClients([{ url: `${SCOPE}index.html`, id: "coquille-1" }]);
+  try {
+    worker.requeter(MORCEAU);
+    await new Promise((r) => setTimeout(r, 20));
+    await worker.etablirCanal();
+    assert.deepEqual(notifications(worker), [{ type: "session-expiree" }]);
+  } finally {
+    worker.fermer();
+  }
+});
+
+test("la réponse tardive d'une visite ne donne pas ses cookies à la suivante", async () => {
+  const worker = await banc([]);
+  /** @type {any[]} */
+  const recus = [];
+  const pont = {
+    onmessage: /** @type {((event: any) => void) | null} */ (null),
+    postMessage: ({ descriptor }) => recus.push(descriptor),
+    repondre(descriptor, headers = []) {
+      this.onmessage?.({
+        data: { type: "http-response", id: descriptor.id, status: 200, headers, body: "" },
+      });
+    },
+  };
+  const visiter = (visite) =>
+    worker.commander({ type: "artifact-config", config: null, privee: { visite, bocal: [] } });
+  const demander = async () => {
+    const reponse = worker.requeter(`${SCOPE}app/`, { destination: "iframe", mode: "navigate" });
+    const attendues = recus.length + 1;
+    while (recus.length < attendues) await new Promise((r) => setTimeout(r, 1));
+    return { reponse, descriptor: recus.at(-1) };
+  };
+  try {
+    await visiter("premiere");
+    await worker.commander({ type: "bridge-port" }, [pont]);
+    const temoin = await demander();
+    pont.repondre(temoin.descriptor, [["set-cookie", "s=premier; path=/"]]);
+    await temoin.reponse;
+    const tardive = await demander();
+    assert.equal(tardive.descriptor.cookie, "s=premier", "témoin");
+
+    await visiter("seconde");
+    pont.repondre(tardive.descriptor, [["set-cookie", "s=tardif; path=/"]]);
+    await tardive.reponse;
+    const suivante = await demander();
+    assert.equal(suivante.descriptor.cookie, null);
+    pont.repondre(suivante.descriptor);
+    await suivante.reponse;
+  } finally {
+    worker.fermer();
+  }
+});

@@ -21,6 +21,10 @@ import { MANUAL_SOURCE } from "./shared/env-detector.js";
 const SHARED_STORAGE_KEY = "rib-env-overrides";
 const STORAGE_KEY = `${SHARED_STORAGE_KEY}:${new URL("./", document.baseURI).pathname}`;
 
+// Vrai dès que la distribution se révèle privée, et jusqu'à la fermeture de la
+// page. Voir interdireConservation().
+let conservationInterdite = false;
+
 // Ce que Tab peut atteindre à l'intérieur du panneau. Le filtre porte sur
 // `hidden` et jamais sur la géométrie (offsetParent, getBoundingClientRect) :
 // hors navigateur — tests, rendu différé — tout paraît invisible et le piège
@@ -208,6 +212,12 @@ export function createEnvironmentDrawer({
   // par `title` : une infobulle ne s'ouvre qu'à la souris et reste muette
   // pour un lecteur d'écran, exactement le public qui subit le blocage.
   function syncActions() {
+    if (conservationInterdite) {
+      elements.persistCheckbox.checked = false;
+      elements.persistCheckbox.disabled = true;
+      elements.persistHint.hidden = false;
+      elements.persistCheckbox.setAttribute("aria-describedby", elements.persistHint.id);
+    }
     const variables = registry.list();
     const generatableCount = variables.filter((v) => v.value === "" && v.mockable).length;
     const appliableCount = Object.keys(registry.toPayload()).length;
@@ -408,6 +418,7 @@ function buildStructure() {
   const titleId = `${uid}-titre`;
   const mocksHintId = `${uid}-aide-generer`;
   const applyHintId = `${uid}-aide-appliquer`;
+  const persistHintId = `${uid}-aide-conserver`;
 
   const trigger = document.createElement("button");
   trigger.type = "button";
@@ -461,6 +472,7 @@ function buildStructure() {
         <input type="checkbox" checked class="env-conserver" />
         Conserver les valeurs sur ce navigateur
       </label>
+      <p class="env-aide" id="${persistHintId}" hidden>Accès privé : les valeurs disparaissent avec cette page.</p>
       <p class="env-etat" data-ton="neutre" role="status"></p>
     </div>`;
 
@@ -477,6 +489,7 @@ function buildStructure() {
     mocksHint: /** @type {HTMLElement} */ (panel.querySelector(`#${mocksHintId}`)),
     applyHint: /** @type {HTMLElement} */ (panel.querySelector(`#${applyHintId}`)),
     persistCheckbox: /** @type {HTMLInputElement} */ (panel.querySelector(".env-conserver")),
+    persistHint: /** @type {HTMLElement} */ (panel.querySelector(`#${persistHintId}`)),
     blockingCounter: /** @type {HTMLElement} */ (panel.querySelector(".bloquantes .valeur")),
     optionalCounter: /** @type {HTMLElement} */ (panel.querySelector(".facultatives .valeur")),
     readyCounter: /** @type {HTMLElement} */ (panel.querySelector(".pretes .valeur")),
@@ -486,6 +499,7 @@ function buildStructure() {
 // Les valeurs saisies survivent au rechargement : sans cela, chaque reprise
 // d'instantané obligerait à tout ressaisir. Stockage local uniquement.
 function persist(registry) {
+  if (conservationInterdite) return;
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(registry.toPayload()));
   } catch {
@@ -502,10 +516,22 @@ function forget(key) {
   }
 }
 
+/**
+ * Distribution privée : plus aucune valeur lue ni écrite sur ce poste d'ici la
+ * fermeture de la page, et celles d'avant sont effacées. Le visiteur n'a pas le
+ * choix : la case est décochée et verrouillée.
+ */
+export function interdireConservation() {
+  conservationInterdite = true;
+  forget(STORAGE_KEY);
+  forget(SHARED_STORAGE_KEY);
+}
+
 function hydrateFromStorage(registry) {
   // L'ancienne clé commune n'est ni reprise ni laissée là : rien ne dit à quelle
   // sandbox ses valeurs appartiennent, et toutes peuvent encore les lire.
   forget(SHARED_STORAGE_KEY);
+  if (conservationInterdite) return;
   try {
     registry.hydrate(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}"));
   } catch {

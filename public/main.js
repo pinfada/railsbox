@@ -2,7 +2,8 @@
 // cross-origin, boot de la VM v86, puis câblage du pont HTTP.
 
 import { createEnvironmentRegistry } from "./shared/env-detector.js";
-import { createEnvironmentDrawer } from "./env-drawer.js";
+import { createEnvironmentDrawer, interdireConservation } from "./env-drawer.js";
+import { effacerBocal, ouvrirBocaux } from "./shared/bocal-durable.js";
 import { parseDocumentCookie, serializeCookies } from "./shared/cookie-jar.js";
 import {
   ROLE_PRINCIPAL,
@@ -364,6 +365,10 @@ let election = null;
 // ou l'autre à la page — hors de toute pile d'appel.
 let vmInstance = null;
 let artifactConfig = null;
+// Distribution privée : le nom de cette visite, et le bocal à cookies du worker,
+// gardé ici en mémoire parce qu'il n'a plus de copie sur le poste. Null sinon.
+/** @type {{ visite: string, bocal: any[] | null } | null} */
+let visitePrivee = null;
 let cookiesNonDeclaresSignales = false;
 let cookiesHorsRacineSignales = false;
 const MAX_LOG_LINES = 800;
@@ -928,8 +933,10 @@ async function bootSelectedEngine() {
   // c'est un mode de cache : le contrat des requêtes simples est préservé.
   const configResponse = await fetch(V86_CONFIG_URL, { cache: "reload" });
   // Avant le refus ci-dessous : une session expirée ou révoquée doit emporter
-  // la copie qu'une visite antérieure aurait laissée sur ce poste.
-  if (interditInstantane(configResponse.status, configResponse.headers)) await oublierInstantanes();
+  // ce qu'une visite antérieure aurait laissé sur ce poste.
+  if (interditInstantane(configResponse.status, configResponse.headers)) {
+    await Promise.all([neRienGarder([]), effacerCookiesDurables()]);
+  }
   if (!configResponse.ok) {
     throw new Error("v86-config.json introuvable — construisez d'abord la sandbox");
   }
@@ -955,7 +962,10 @@ async function bootSelectedEngine() {
 function onWorkerMessage(event) {
   const donnees = donneesMessage(event);
   if (donnees?.type === "bridge-port-request" && vmInstance) sendBridgePort(vmInstance);
-  if (donnees?.type === "artifact-config-request") declareArtifacts(artifactConfig);
+  if (donnees?.type === "artifact-config-request") declarerAuWorker();
+  if (donnees?.type === "bocal-prive" && donnees.visite === visitePrivee?.visite) {
+    visitePrivee.bocal = donnees.cookies;
+  }
   if (donnees?.type === "cookies-document-request") sendDocumentCookies(donnees.id);
   if (donnees?.type === "cookies-document-diagnostic") signalerCookiesHorsRacine();
   if (donnees?.type === "session-expiree") traiterSessionExpiree();
@@ -985,7 +995,7 @@ async function traiterSessionExpiree() {
   logLine("Session expirée : lecture de disque retenue, VM suspendue — rien n'est perdu.");
   // Un hébergeur a pu servir la configuration sans rien annoncer. Ce refus, lui,
   // prouve que la distribution est privée.
-  void oublierInstantanes();
+  void neRienGarder(null);
   try {
     await vmInstance?.pause?.();
   } catch (error) {
@@ -1008,7 +1018,30 @@ async function traiterSessionExpiree() {
   await attendreRetablissement();
 }
 
-/** Distribution privée : aucun instantané ne doit survivre à la session. */
+/**
+ * Distribution privée : rien de ce que le visiteur a saisi ou reçu ne doit
+ * survivre à la session. Cette page le garde en mémoire, le poste non.
+ * @param {any[] | null} bocal cookies à rendre au worker ; `null` : il a les bons
+ */
+async function neRienGarder(bocal) {
+  visitePrivee ??= { visite: `${Date.now()}-${Math.random()}`, bocal };
+  declarerAuWorker();
+  interdireConservation();
+  inspector?.refresh();
+  await oublierInstantanes();
+}
+
+/** Voir shared/bocal-durable.js : le worker le fait aussi, s'il est à jour. */
+async function effacerCookiesDurables() {
+  try {
+    const db = await ouvrirBocaux();
+    await effacerBocal(db, SHELL_PATH).finally(() => db.close());
+  } catch (error) {
+    logLine(`[session] cookies de l'application non effacés (${error.message})`);
+  }
+}
+
+/** Aucun instantané ne doit survivre à la session. */
 async function oublierInstantanes() {
   const { interdireInstantanes } = await import("./vm/v86-vm.js");
   await interdireInstantanes().catch((error) =>
@@ -1114,11 +1147,16 @@ function signalerCookiesHorsRacine() {
   );
 }
 
-/** @param {Record<string, any> | null} config */
+/** @param {Record<string, any>} config */
 function declareArtifacts(config) {
-  if (!config) return;
   artifactConfig = config;
-  commander({ type: "artifact-config", config });
+  declarerAuWorker();
+}
+
+/** Dit au worker ce qu'il sert, et si le poste a le droit d'en garder quelque chose. */
+function declarerAuWorker() {
+  if (!artifactConfig && !visitePrivee) return;
+  commander({ type: "artifact-config", config: artifactConfig, privee: visitePrivee });
 }
 
 function sendBridgePort(vm) {

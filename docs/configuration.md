@@ -509,6 +509,9 @@ que railsbox où la session se range.
 > indexedDB.deleteDatabase("railsbox-cookies");
 > ```
 >
+> Une distribution privée n'écrit pas cette base : l'auto-connexion y est tentée
+> à chaque ouverture de la page.
+>
 > Un visiteur qui découvre une sandbox publiée n'est jamais concerné : il
 > arrive sans marqueur. Le piège est réservé à qui teste plusieurs
 > constructions sur la même adresse.

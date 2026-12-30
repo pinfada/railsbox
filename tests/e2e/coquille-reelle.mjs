@@ -26,9 +26,11 @@ const CONFIG = {
  * cela : ce qu'une épreuve lit dans un instantané est donc ce que la coquille a
  * réellement confié à la VM.
  * @param {string | null} variableRequise l'application refuse de démarrer sans elle
+ * @param {string | null} cookiePose `Set-Cookie` de l'application à qui n'en rend aucun
  */
-function emulateurFactice(variableRequise) {
+function emulateurFactice(variableRequise, cookiePose) {
   const vue = /** @type {any} */ (globalThis);
+  vue.__cookiesRecus = []; // l'en-tête `Cookie` de chaque requête relayée
   const texte = { lire: new TextDecoder(), ecrire: new TextEncoder() };
   vue.V86 = class {
     constructor({ initial_state: etat }) {
@@ -53,13 +55,16 @@ function emulateurFactice(variableRequise) {
       if (["BOD", "ENV", "RST"].includes(genre)) this.dire(`@RIB1 ACK ${id}`);
       if (genre === "FIN") this.repondre(id, this.requetes.get(id));
     }
-    repondre(id, { path }) {
+    repondre(id, { path, headers }) {
+      const cookie = Object.fromEntries(headers).cookie ?? null;
+      vue.__cookiesRecus.push(cookie);
       if (variableRequise && !this.memoire.env[variableRequise]) {
         this.dire(`KeyError: key not found: "${variableRequise}"`);
         this.dire(`@RIB1 ERR ${id} 7`);
         return;
       }
-      const reponse = `HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n<h1>Application ${path}</h1>`;
+      const pose = cookiePose && !cookie ? `set-cookie: ${cookiePose}\r\n` : "";
+      const reponse = `HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n${pose}\r\n<h1>Application ${path}</h1>`;
       this.dire(`@RIB1 RSB ${id} ${texte.ecrire.encode(reponse).length}`);
       this.dire(`@RIB1 DAT ${id} ${btoa(reponse)}`);
       this.dire(`@RIB1 END ${id}`);
@@ -80,18 +85,19 @@ function emulateurFactice(variableRequise) {
  * @param {import("@playwright/test").BrowserContext} contexte
  * @param {{
  *   variableRequise?: string,
+ *   cookiePose?: string,
  *   configPubliee?: Record<string, unknown>,
  *   reponse?: { status?: number, headers?: Record<string, string> },
  * }} [options] `reponse` : ce que l'hébergeur dit en servant v86-config.json
  */
 export async function servirCoquilleReelle(
   contexte,
-  { variableRequise, configPubliee = {}, reponse = {} } = {},
+  { variableRequise, cookiePose, configPubliee = {}, reponse = {} } = {},
 ) {
   await contexte.route("**/vendor/v86/libv86.js", (route) =>
     route.fulfill({
       contentType: "text/javascript",
-      body: `(${emulateurFactice})(${JSON.stringify(variableRequise ?? null)});`,
+      body: `(${emulateurFactice})(${JSON.stringify(variableRequise ?? null)}, ${JSON.stringify(cookiePose ?? null)});`,
     }),
   );
   await contexte.route("**/disks/v86-config.json", (route) =>

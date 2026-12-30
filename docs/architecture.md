@@ -143,7 +143,9 @@ dans cet ordre :
    inactifs. Quand le port manque, le worker le **redemande** à la page plutôt
    que d'échouer en 503.
 3. `ensureCookiesRestored()` : le bocal est relu depuis IndexedDB
-   (`railsbox-cookies`), une fois par vie du worker.
+   (`railsbox-cookies`), une fois par vie du worker. Dans une distribution
+   privée, il n'est pas écrit là : la page hôte en garde la copie en mémoire et
+   la rend avec `artifact-config`, toujours reçu avant le pont.
 4. Construction du descripteur : méthode, `pathname + search` **préfixe de
    publication compris** (l'application est montée sur son chemin public
    complet, sans quoi Rails génère ses liens à la racine du domaine),

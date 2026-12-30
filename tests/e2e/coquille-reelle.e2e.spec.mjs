@@ -125,12 +125,21 @@ function conserve(page) {
  * Démarre une application à qui il manque une variable et saisit celle-ci.
  * @param {import("@playwright/test").Page} page
  * @param {{ headers?: Record<string, string> }} [reponse] ce qu'annonce l'hébergeur
+ * @param {string} [cookiePose] cookie que l'application pose au visiteur
  */
-async function saisirLaValeur(page, reponse) {
-  await servirCoquilleReelle(page.context(), { variableRequise: VARIABLE, reponse });
+async function saisirLaValeur(page, reponse, cookiePose) {
+  await servirCoquilleReelle(page.context(), { variableRequise: VARIABLE, reponse, cookiePose });
   await page.goto("/");
-  // Le tiroir s'ouvre seul : la variable manquante bloque le démarrage.
-  await page.getByLabel(`Valeur de ${VARIABLE}`).fill(VALEUR);
+  await remplir(page, VALEUR);
+}
+
+/**
+ * Le tiroir s'ouvre seul : la variable manquante bloque le démarrage.
+ * @param {import("@playwright/test").Page} page
+ * @param {string} valeur
+ */
+async function remplir(page, valeur) {
+  await page.getByLabel(`Valeur de ${VARIABLE}`).fill(valeur);
   await page.keyboard.press("Tab");
 }
 
@@ -441,5 +450,203 @@ test.describe("Une distribution privée ne laisse aucun instantané sur le poste
     await servirCoquilleReelle(page.context(), { reponse: { headers: PAGES } });
     await page.reload();
     await expect(journal(page)).toContainText("instantané local trouvé");
+  });
+});
+
+test.describe("Une distribution privée ne garde ni les valeurs saisies ni les cookies", () => {
+  const PRIVEE = { "cache-control": "private, no-store", vary: "Cookie" };
+  const PAGES = { "cache-control": "max-age=600", vary: "Accept-Encoding" };
+  const COOKIE = "_demo_session=session-du-premier-compte";
+  const introuvable = /v86-config\.json introuvable/;
+
+  /**
+   * Ce que le navigateur garde du visiteur : valeurs saisies et bocal à cookies.
+   * @param {import("@playwright/test").Page} page
+   * @returns {Promise<{ valeurs: boolean, cookies: boolean }>}
+   */
+  async function garde(page) {
+    const { local } = await conserve(page);
+    const bocal = await page.evaluate(
+      () =>
+        new Promise((resoudre, rejeter) => {
+          const ouverture = /** @type {any} */ (globalThis).indexedDB.open("railsbox-cookies", 1);
+          ouverture.onupgradeneeded = () => ouverture.result.createObjectStore("jars");
+          ouverture.onerror = () => rejeter(ouverture.error);
+          ouverture.onsuccess = () => {
+            const lecture = ouverture.result.transaction("jars").objectStore("jars").getAll();
+            lecture.onsuccess = () => {
+              ouverture.result.close();
+              resoudre(JSON.stringify(lecture.result));
+            };
+          };
+        }),
+    );
+    return { valeurs: local.includes(VALEUR), cookies: bocal.includes("premier-compte") };
+  }
+
+  /**
+   * Une visite entière : une valeur saisie et appliquée, un cookie de session reçu.
+   * @param {import("@playwright/test").Page} page
+   * @param {Record<string, string>} headers ce qu'annonce l'hébergeur
+   */
+  async function visiter(page, headers) {
+    await saisirLaValeur(page, { headers }, COOKIE);
+    await appliquer(page);
+    await attendreApplication(page);
+    await expect(journal(page)).toContainText(/nstantané (non )?(sauvegardé|conservé)/);
+    expect(await cookieEnvoye(page), "témoin : le proxy tient la session").toBe(COOKIE);
+  }
+
+  /**
+   * L'en-tête `Cookie` que l'application reçoit à la requête suivante.
+   * @param {import("@playwright/test").Page} page
+   * @returns {Promise<string | null>}
+   */
+  function cookieEnvoye(page) {
+    return page.evaluate(async () => {
+      const vue = /** @type {any} */ (globalThis);
+      await vue.fetch("/app/suite");
+      return vue.__cookiesRecus.at(-1);
+    });
+  }
+
+  const RIEN = { valeurs: false, cookies: false };
+  const TOUT = { valeurs: true, cookies: true };
+
+  /**
+   * Recharge la page chez un hébergeur qui répond désormais ceci, et démarre
+   * l'application avec une autre valeur.
+   * @param {import("@playwright/test").Page} page
+   * @param {Record<string, string>} headers
+   */
+  async function revenir(page, headers) {
+    await servirCoquilleReelle(page.context(), {
+      variableRequise: VARIABLE,
+      reponse: { headers },
+    });
+    await page.reload();
+    await expect(page.getByLabel(`Valeur de ${VARIABLE}`)).toHaveValue("");
+    await remplir(page, "autre-valeur");
+    await appliquer(page);
+    await attendreApplication(page);
+  }
+
+  /**
+   * Le navigateur tue le worker dès qu'il est inactif : on le fait à sa place.
+   * @param {import("@playwright/test").Page} page
+   */
+  async function arreterLeWorker(page) {
+    const client = await page.context().newCDPSession(page);
+    await client.send("ServiceWorker.enable");
+    await client.send("ServiceWorker.stopAllWorkers");
+    await client.detach();
+  }
+
+  /**
+   * L'hébergeur refuse une lecture de disque, sans avoir rien annoncé avant.
+   * @param {import("@playwright/test").Page} page
+   */
+  async function perdreLaSession(page) {
+    const morceau = "disks/coquille-reelle-0-4096.ext2.zst";
+    await page
+      .context()
+      .route(`**/${morceau}`, (route) => route.fulfill({ ...refusDeSession(), body: "" }));
+    await page.evaluate((cible) => {
+      void fetch(cible).catch(() => {});
+    }, morceau);
+    await expect(journal(page)).toContainText("Session expirée");
+  }
+
+  for (const [cas, reponse] of /** @type {const} */ ([
+    ["expirée", { status: 401, headers: refusDeSession().headers }],
+    ["révoquée", { status: 403, headers: PRIVEE }],
+  ])) {
+    test(`session ${cas} : tout est effacé, le compte suivant n'en reçoit rien`, async ({
+      page,
+    }) => {
+      await visiter(page, PAGES);
+      expect(await garde(page), "témoin").toEqual(TOUT);
+      await servirCoquilleReelle(page.context(), { reponse });
+      await page.reload();
+      await expect(journal(page)).toContainText(introuvable);
+      await expect.poll(() => garde(page)).toEqual(RIEN);
+
+      await revenir(page, PRIVEE);
+      expect(await cookieEnvoye(page)).toBeNull();
+    });
+  }
+
+  test("rien n'est écrit pendant la session, et la case est verrouillée", async ({ page }) => {
+    await saisirLaValeur(page, { headers: PRIVEE }, COOKIE);
+    await expect(caseConserver(page)).not.toBeChecked();
+    await expect(caseConserver(page)).toBeDisabled();
+    await expect(page.getByText("les valeurs disparaissent avec cette page")).toBeVisible();
+    // Même déverrouillée à la main, elle n'écrit rien.
+    await caseConserver(page).evaluate((element) => {
+      const saisie = /** @type {any} */ (element);
+      saisie.disabled = false;
+      saisie.click();
+    });
+    await appliquer(page);
+    await attendreApplication(page);
+    expect(await cookieEnvoye(page), "témoin : le proxy tient la session").toBe(COOKIE);
+    expect(await garde(page)).toEqual(RIEN);
+  });
+
+  test("le worker arrêté en pleine visite retrouve la session Rails", async ({ page }) => {
+    // Sans copie sur le poste, elle ne tient plus qu'à la page : la perdre ici
+    // ferait répondre 422 au premier formulaire envoyé après une pause.
+    await visiter(page, PRIVEE);
+    await arreterLeWorker(page);
+    expect(await cookieEnvoye(page)).toBe(COOKIE);
+    expect(await garde(page)).toEqual(RIEN);
+  });
+
+  test("la visite suivante ne reçoit rien, même si le worker n'est pas mort", async ({ page }) => {
+    await visiter(page, PRIVEE);
+    await revenir(page, PRIVEE);
+    expect(await cookieEnvoye(page)).toBeNull();
+  });
+
+  for (const workerArrete of [false, true]) {
+    const cas = workerArrete ? ", worker tout juste redémarré" : "";
+    test(`session perdue EN COURS de visite${cas} : tout est effacé, la page garde sa session`, async ({
+      page,
+    }) => {
+      await visiter(page, PAGES);
+      expect(await garde(page), "témoin").toEqual(TOUT);
+      if (workerArrete) await arreterLeWorker(page);
+      await perdreLaSession(page);
+      await expect.poll(() => garde(page)).toEqual(RIEN);
+      await expect(caseConserver(page)).toBeDisabled();
+      await expect(caseConserver(page)).not.toBeChecked();
+      expect(await cookieEnvoye(page)).toBe(COOKIE);
+      await arreterLeWorker(page);
+      expect(await cookieEnvoye(page)).toBe(COOKIE);
+      expect(await garde(page)).toEqual(RIEN);
+    });
+  }
+
+  test("redevenue publique, elle n'enregistre pas les cookies d'avant", async ({ page }) => {
+    await visiter(page, PRIVEE);
+    await revenir(page, PAGES);
+    expect(await cookieEnvoye(page)).toBeNull();
+    expect((await garde(page)).cookies).toBe(false);
+  });
+
+  test("témoin : une sandbox publique garde tout, même après une panne", async ({ page }) => {
+    await visiter(page, PAGES);
+    await servirCoquilleReelle(page.context(), { reponse: { status: 503, headers: PRIVEE } });
+    await page.reload();
+    await expect(journal(page)).toContainText(introuvable);
+    expect(await garde(page)).toEqual(TOUT);
+
+    await servirCoquilleReelle(page.context(), { variableRequise: VARIABLE });
+    await arreterLeWorker(page);
+    await page.reload();
+    await attendreApplication(page);
+    await expect(caseConserver(page)).toBeChecked();
+    await expect(caseConserver(page)).toBeEnabled();
+    expect(await cookieEnvoye(page)).toBe(COOKIE);
   });
 });
