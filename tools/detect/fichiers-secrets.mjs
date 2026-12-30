@@ -72,7 +72,10 @@ const EFFACES_DU_DISQUE = Object.freeze([".npmrc", ".yarnrc.yml", ".netrc"]);
 const REGLAGE_BUNDLER =
   /^(?:bin|cache_path|console|credential_store|default_cli_command|gemfile|lockfile|only|path|prune|shebang|simulate_version|ssl_ca_cert|ssl_client_cert|system_bindir|trust-policy|user_agent|version|with|without|gem\.(?:ci|github_username|linter|push_key|rubocop|test)|credential_store\..*)$/;
 
-/** Ce que valent `build.<gem>` et `local.<gem>` : des options (`CC=clang -O2`), un chemin. */
+/** `build.<gem>` et `local.<gem>`. « .rb » finit le nom de quelques gems, d'aucun hôte. */
+const REGLAGE_DE_GEM = /^(?:build|local)\.[^.]+(?:\.rb)?$/;
+
+/** Ce que valent ces deux-là : des options (`CC=clang -O2`), un chemin. */
 const OPTION_OU_CHEMIN = /^(?:[-/~.]|\w:[\\/]|\w+=[^=]|[^:]*[\s\\/])/;
 
 /**
@@ -91,8 +94,10 @@ function nommeUnRegistre(cle, valeur) {
     .replaceAll("__", ".")
     .toLowerCase();
   if (REGLAGE_BUNDLER.test(nom)) return false;
-  // Hors build.<gem> et local.<gem>, un nom à point ne peut être qu'un hôte. Pour
-  // les autres, une valeur qui a l'air d'une option ou d'un chemin lève le doute.
+  // Un chemin relatif peut n'être qu'un mot, que rien ne distingue d'un jeton seul.
+  if (REGLAGE_DE_GEM.test(nom) && !valeur.includes(":")) return false;
+  // Hors « build. » et « local. », un nom à point ne peut être qu'un hôte. Pour les
+  // autres, une valeur qui a l'air d'une option ou d'un chemin lève le doute.
   return /^(?!build\.|local\.).*[.:]/.test(nom) || !OPTION_OU_CHEMIN.test(valeur);
 }
 

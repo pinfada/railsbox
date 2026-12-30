@@ -345,6 +345,7 @@ test("les écritures d'un identifiant de registre sont toutes relues", () => {
     [".bundle/config", `BUNDLE_GEMSERVER: ${secret}==`],
     [".bundle/config", `BUNDLE_BUILD__FIXTURE__IO: "app:${secret}"`],
     [".bundle/config", `BUNDLE_LOCAL__SOCIETE: "app:${secret}"`],
+    [".bundle/config", `BUNDLE_LOCAL__FIXTURE__IO: "${secret}"`],
     [".bundle/config", `BUNDLE_MIRROR__FIXTURE__IO: "app:${secret}"`],
     // Dans l'adresse d'un miroir, le jeton peut être seul, et l'hôte sans point.
     [".bundle/config", `BUNDLE_MIRROR__ALL: "https://app:${secret}@gems.fixture.io"`],
@@ -374,6 +375,9 @@ test("un renvoi, un gabarit ou un réglage de registre n'est pas un identifiant"
     [".bundle/config", 'BUNDLE_BUILD__HTTP_PARSER__RB: "--with-cflags=-Wno-error"'],
     [".bundle/config", 'BUNDLE_BUILD__NIO4R: "CC=clang"\nBUNDLE_USER_AGENT: "ci-societe"'],
     [".bundle/config", 'BUNDLE_LOCAL__RACK: "C:/gems/rack"\nBUNDLE_SSL_CA_CERT: "/etc/ssl/ca.pem"'],
+    // Un chemin relatif peut n'être qu'un mot.
+    [".bundle/config", 'BUNDLE_LOCAL__RACK: "rack-local"'],
+    [".bundle/config", 'BUNDLE_LOCAL__HTTP_PARSER__RB: "http_parser"'],
     // Le NOM d'une clé rangée ailleurs, que Bundler passe à `gem push --key`.
     [".bundle/config", 'BUNDLE_GEM__PUSH_KEY: "rubygems"'],
     [".bundle/config", 'BUNDLE_LOCAL__RACK: "/home/app/rack"\nBUNDLE_GEM.TEST: "minitest"'],
