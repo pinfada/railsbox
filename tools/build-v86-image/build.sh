@@ -122,6 +122,10 @@ for cle in "$APP_DIR"/config/master.key "$APP_DIR"/config/credentials/*.key; do
   [ -e "$cle" ] || continue
   echo "  ⚠ ${cle#"$APP_DIR"/} entre dans cette image : ne la publiez pas (seul build-app-disk.sh retire les clés)." >&2
 done
+for registre in .npmrc .yarnrc.yml .netrc; do
+  [ -e "$APP_DIR/$registre" ] || continue
+  echo "  ⚠ $registre entre dans cette image : ne la publiez pas s'il porte un jeton (seul build-app-disk.sh l'efface)." >&2
+done
 
 if [ -n "$RUBY_OVERRIDE" ]; then RUBY_VERSION="$RUBY_OVERRIDE"; fi
 if [ -n "$DB_PREPARE_OVERRIDE" ]; then DB_PREPARE_COMMAND="$DB_PREPARE_OVERRIDE"; fi

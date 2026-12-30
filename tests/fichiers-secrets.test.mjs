@@ -11,6 +11,7 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -252,6 +253,197 @@ test("une variable assumée publique passe, sa valeur seule étant assumée", ()
     env: { API_TOKEN: "jeton-bidon" },
   });
   assert.match(suspecte, /^API_TOKEN \(/);
+});
+
+// --- Identifiants de registre ----------------------------------------------
+
+/**
+ * Joue dans un dossier la DERNIÈRE instruction du vrai app.Dockerfile, celle
+ * après laquelle /app part sur le disque public.
+ * @param {string} racine dossier qui tient lieu de /app
+ */
+function finirLeDisque(racine) {
+  const source = readFileSync("tools/build-v86-image/base/app.Dockerfile", "utf8");
+  const [, commande] = /\nRUN (rm .+)\n$/.exec(source) ?? [];
+  assert.ok(commande, "app.Dockerfile doit s'achever par le retrait de ces fichiers");
+  const { status, stderr } = spawnSync("sh", ["-c", commande], { cwd: racine, encoding: "utf8" });
+  assert.equal(status, 0, stderr);
+}
+
+for (const [fichier, cle, contenu] of [
+  [
+    ".npmrc",
+    "_authToken",
+    "@fixture:registry=https://npm.fixture.io/\n//npm.fixture.io/:_authToken=n0t-a-real-one\n",
+  ],
+  [
+    ".yarnrc.yml",
+    "npmAuthToken",
+    'npmScopes:\n  fixture:\n    npmRegistryServer: "https://npm.fixture.io"\n' +
+      '    npmAuthToken: "n0t-a-real-one"\n',
+  ],
+  [".netrc", "password", "machine npm.fixture.io\n  login app\n  password n0t-a-real-one\n"],
+]) {
+  test(`un jeton dans ${fichier} est signalé, et le fichier ne part pas sur le disque`, async () => {
+    const racine = await application({ ...RAILS, [fichier]: contenu });
+    const [finding, ...reste] = await fichiersSecretsFindings(racine, {}, { ci: true });
+    assert.equal(reste.length, 0);
+    assert.equal(finding?.code, "jeton-registre-ecarte");
+    assert.equal(finding.severity, "warning");
+    assert.ok(finding.message.includes(`${fichier} : ${cle}`), finding.message);
+    // Le rapport part dans des journaux publics : ni valeur, ni hôte.
+    assert.doesNotMatch(finding.message, /n0t-a-real-one|fixture/);
+    assert.match(REMEDIES[finding.code], /révoquez/);
+
+    finirLeDisque(racine);
+    assert.equal(existsSync(join(racine, fichier)), false, `${fichier} reste sur le disque`);
+    assert.equal(existsSync(join(racine, "Gemfile.lock")), true);
+  });
+}
+
+test("un identifiant dans .bundle/config refuse la construction", async () => {
+  const racine = await application({
+    ...RAILS,
+    ".bundle/config":
+      '---\nBUNDLE_PATH: "vendor/bundle"\nBUNDLE_GEMS__FIXTURE__IO: "app:n0t-a-real-one"\n',
+  });
+  const { findings, args, report } = await analyzeApp(racine, "demo");
+  const finding = findings.find(({ code }) => code === "fichier-env-secret");
+  assert.equal(finding?.severity, "blocking");
+  assert.match(finding.message, /— \.bundle\/config : BUNDLE_GEMS__FIXTURE__IO\./);
+  assert.match(finding.message, /exclude: \[\.bundle\/config\]/);
+  assert.match(REMEDIES[finding.code], /\.bundle\/config/);
+  assert.deepEqual(args, {});
+  assert.doesNotMatch(report, /n0t-a-real-one/);
+
+  // Refusé plutôt qu'effacé : Bundler relit ce fichier dans la VM.
+  finirLeDisque(racine);
+  assert.equal(existsSync(join(racine, ".bundle/config")), true);
+});
+
+test("les écritures d'un identifiant de registre sont toutes relues", () => {
+  const secret = "n0t-a-real-one";
+  for (const [nom, texte] of [
+    [".npmrc", `//npm.fixture.io/:_auth = "${secret}"`],
+    [".npmrc", `//npm.fixture.io/:_password=${secret} ; commentaire`],
+    [".npmrc", `email=a@fixture.io\r\n_authToken=\${JETON:-${secret}}\r\n`],
+    [".npmrc", `registry=https://app:${secret}@npm.fixture.io/`],
+    [".yarnrc.yml", `npmAuthIdent: app:${secret}`],
+    [".yarnrc.yml", `npmScopes: { fixture: { npmAlwaysAuth: true, "npmAuthToken": '${secret}' } }`],
+    [".yarnrc.yml", `httpsProxy: "http://app:${secret}@proxy.fixture.io:8080"`],
+    [".netrc", `machine a.fixture.io login app password ${secret} machine b.fixture.io`],
+    [".bundle/config", `BUNDLE_MY___GEMS__FIXTURE__IO: ${secret}`],
+    [".bundle/config", `BUNDLE_GEM__FURY__IO: "${secret}:"`],
+    [".bundle/config", `BUNDLE_GITHUB__COM: "${secret}:x-oauth-basic"`],
+    [".bundle/config", `BUNDLE_HTTPS://GEMS__FIXTURE__IO/: "app:${secret}"`],
+    [".bundle/config", `BUNDLE_GEMS__FIXTURE__IO: "-${secret}"`],
+    [".bundle/config", `BUNDLE_GEMS__FIXTURE__IO: "${secret}:x"`],
+    // Bundler tient TOUT nom pour un hôte possible : points tels quels, nom sans
+    // point, nom qui commence comme une famille de réglages.
+    [".bundle/config", `BUNDLE_GEMS.FIXTURE.IO: "app:${secret}"`],
+    [".bundle/config", `BUNDLE_GEMSERVER: "app:${secret}"`],
+    [".bundle/config", `BUNDLE_GEMSERVER: ${secret}==`],
+    [".bundle/config", `BUNDLE_BUILD__FIXTURE__IO: "app:${secret}"`],
+    [".bundle/config", `BUNDLE_LOCAL__SOCIETE: "app:${secret}"`],
+    [".bundle/config", `BUNDLE_LOCAL__FIXTURE__IO: "${secret}"`],
+    [".bundle/config", `BUNDLE_MIRROR__FIXTURE__IO: "app:${secret}"`],
+    // Dans l'adresse d'un miroir, le jeton peut être seul, et l'hôte sans point.
+    [".bundle/config", `BUNDLE_MIRROR__ALL: "https://app:${secret}@gems.fixture.io"`],
+    [".bundle/config", `BUNDLE_MIRROR__ALL: "https://${secret}@gems.fixture.io"`],
+    [".bundle/config", `BUNDLE_MIRROR__ALL: "http://app:${secret}@gemserver:9292"`],
+  ]) {
+    assert.equal(variablesSuspectes(nom, texte).length, 1, `${nom} : ${texte}`);
+  }
+});
+
+test("un renvoi, un gabarit ou un réglage de registre n'est pas un identifiant", () => {
+  for (const [nom, texte] of [
+    [".npmrc", "//npm.fixture.io/:_authToken=${NPM_TOKEN}"],
+    [".npmrc", "//npm.fixture.io/:_authToken=${NPM_TOKEN?} # posé par la CI"],
+    [".npmrc", "//npm.fixture.io/:_authToken=$NPM_TOKEN"],
+    [".npmrc", "# //npm.fixture.io/:_authToken=n0t-a-real-one"],
+    [".npmrc", "always-auth=true\nregistry=https://npm.fixture.io/\n"],
+    [".yarnrc.yml", 'npmAuthToken: "${NPM_TOKEN:-}"'],
+    // Courant dans les .yarnrc.yml publics : un mot en guise de repli.
+    [".yarnrc.yml", 'npmAuthToken: "${NPM_TOKEN:-jeton-absent}"'],
+    [".yarnrc.yml", 'npmAuthIdent: "utilisateur:${NPM_PASS}"'],
+    [".yarnrc.yml", 'npmAuthIdent: "utilisateur:${MDP}"'],
+    [".yarnrc.yml", "npmAlwaysAuth: true\nyarnPath: .yarn/releases/yarn-4.9.1.cjs\n"],
+    [".netrc", "machine npm.fixture.io login ${JETON} password x-oauth-basic"],
+    [".netrc", "machine npm.fixture.io\n  login <votre compte>\n  password <votre jeton>\n"],
+    [".bundle/config", 'BUNDLE_WITHOUT: "test:development"\nBUNDLE_TRUST___POLICY: "HighSecurity"'],
+    [".bundle/config", 'BUNDLE_BUILD__NOKOGIRI: "--use-system-libraries"'],
+    [".bundle/config", 'BUNDLE_BUILD__HTTP_PARSER__RB: "--with-cflags=-Wno-error"'],
+    [".bundle/config", 'BUNDLE_BUILD__NIO4R: "CC=clang"\nBUNDLE_USER_AGENT: "ci-societe"'],
+    [".bundle/config", 'BUNDLE_LOCAL__RACK: "C:/gems/rack"\nBUNDLE_SSL_CA_CERT: "/etc/ssl/ca.pem"'],
+    // Un chemin relatif peut n'être qu'un mot.
+    [".bundle/config", 'BUNDLE_LOCAL__RACK: "rack-local"'],
+    [".bundle/config", 'BUNDLE_LOCAL__HTTP_PARSER__RB: "http_parser"'],
+    // Le NOM d'une clé rangée ailleurs, que Bundler passe à `gem push --key`.
+    [".bundle/config", 'BUNDLE_GEM__PUSH_KEY: "rubygems"'],
+    [".bundle/config", 'BUNDLE_LOCAL__RACK: "/home/app/rack"\nBUNDLE_GEM.TEST: "minitest"'],
+    [".bundle/config", 'BUNDLE_MIRROR__HTTPS://RUBYGEMS__ORG/: "https://gems.fixture.io"'],
+    [".bundle/config", 'BUNDLE_RUBYGEMS__ORG: "https://gems.fixture.io"'],
+    [".bundle/config", 'BUNDLE_GEMS__FIXTURE__IO: "username:password"'],
+    [".bundle/config", 'BUNDLE_MIRROR__ALL: "https://username:pass@gems.fixture.io"'],
+  ]) {
+    assert.deepEqual(variablesSuspectes(nom, texte), [], `${nom} : ${texte}`);
+  }
+});
+
+test("ni l'hôte d'un registre npm ni une adresse Bundler ne passent dans le rapport", () => {
+  assert.deepEqual(
+    variablesSuspectes(".npmrc", "//npm.fixture.io/:_authToken=ghp_0123456789abcdefghijklmnopqrst"),
+    ["_authToken (forme d'un jeton connu)"],
+  );
+  assert.deepEqual(
+    variablesSuspectes(
+      ".bundle/config",
+      "BUNDLE_HTTPS://APP:MDP@GEMS__FIXTURE__IO/: n0t-a-real-one",
+    ),
+    ["BUNDLE_HTTPS://…"],
+  );
+  assert.deepEqual(
+    variablesSuspectes(".bundle/config", 'BUNDLE_MIRROR__ALL: "https://n0t-a-real-one@fixture.io"'),
+    ["BUNDLE_MIRROR__ALL (URL avec identifiant)"],
+  );
+});
+
+test("un identifiant de registre assumé public dans env: vaut pour le fichier qui le répète", () => {
+  const nom = "BUNDLE_GEMS__FIXTURE__IO";
+  const texte = `${nom}: "app:n0t-a-real-one"`;
+  const relire = (valeur) =>
+    variablesSuspectes(".bundle/config", texte, { env: { [nom]: valeur }, assumePublic: [nom] });
+  assert.deepEqual(relire("app:n0t-a-real-one"), []);
+  assert.deepEqual(relire("app:factice"), [`${nom} (autre valeur que celle assumée dans env:)`]);
+});
+
+test("exclude:, .dockerignore et env_assume_public: valent pour les fichiers de registre", async () => {
+  const racine = await application({
+    ".npmrc": "_authToken=n0t-a-real-one\n",
+    ".bundle/config": 'BUNDLE_GEMS__FIXTURE__IO: "app:n0t-a-real-one"\n',
+  });
+  assert.deepEqual(codes(await fichiersSecretsFindings(racine, {}, { ci: false })), [
+    "info jeton-registre-ecarte",
+    "blocking fichier-env-secret",
+  ]);
+  assert.deepEqual(
+    codes(
+      await fichiersSecretsFindings(
+        racine,
+        { envAssumePublic: ["BUNDLE_GEMS__FIXTURE__IO"] },
+        { ci: false },
+      ),
+    ),
+    ["info jeton-registre-ecarte"],
+  );
+  const excludePaths = [".npmrc", ".bundle/config"];
+  assert.deepEqual(await fichiersSecretsFindings(racine, { excludePaths }), []);
+  // La ligne que Rails génère depuis 7.1 couvre .bundle, pas .npmrc.
+  await writeFile(join(racine, ".dockerignore"), "/.bundle\n");
+  assert.deepEqual(codes(await fichiersSecretsFindings(racine, {}, { ci: true })), [
+    "warning jeton-registre-ecarte",
+  ]);
 });
 
 // --- Câblage ---------------------------------------------------------------

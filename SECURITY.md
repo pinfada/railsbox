@@ -61,7 +61,7 @@ dans sa propre VM. En conséquence :
 
 | Frontière | Défense |
 |---|---|
-| Fichiers de l'application → disque public | clés de credentials (`config/master.key`, `config/credentials/*.key`) retirées du contexte et remplacées par une paire jetable ; construction refusée si un `.env*` ou le bloc `env:` porte un secret reconnaissable ; chaque dérogation se nomme (`env_assume_public:`) |
+| Fichiers de l'application → disque public | clés de credentials (`config/master.key`, `config/credentials/*.key`) retirées du contexte et remplacées par une paire jetable ; `.npmrc`, `.yarnrc.yml` et `.netrc` effacés de la racine du disque ; construction refusée si un `.env*`, `.bundle/config` ou le bloc `env:` porte un secret reconnaissable ; chaque dérogation se nomme (`env_assume_public:`) |
 | Dépôt source privé → vitrine publique | le dépôt source n'est nommé ni dans le README publié ni dans le nom par défaut de la sandbox ; le jeton du workflow n'a besoin que de `contents: read`, la clé de déploiement n'écrivant que sur la vitrine |
 | Contenu VM → HTML de la page hôte | échappement systématique (`escapeHtml`, pages d'erreur) |
 | Requêtes iframe → VM | validation stricte (`request-codec.js`) : méthodes en liste blanche, chemins filtrés, en-têtes hop-by-hop retirés, aucune interpolation shell |

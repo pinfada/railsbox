@@ -68,10 +68,15 @@ export const REMEDIES = Object.freeze({
     "secrets qu'elle déchiffre. Si la démonstration a besoin des vraies valeurs et que vous " +
     "acceptez de les rendre publiques, nommez la clé : env_assume_public: [RAILS_MASTER_KEY] " +
     "dans railsbox.yml.",
+  "jeton-registre-ecarte":
+    "Rien à faire pour construire. Mais si ce fichier est VERSIONNÉ et qu'une sandbox a déjà " +
+    "été publiée depuis ce dépôt, l'identifiant a pu l'être avec elle : révoquez-le auprès du " +
+    "registre. L'effacer du disque ne le retire pas des artefacts déjà en ligne.",
   "fichier-env-secret":
-    "Écartez ces fichiers, par la clé exclude: de railsbox.yml ou par une ligne « /.env* » dans " +
-    "le .dockerignore de l'application (Rails la génère depuis 7.1). Le plus souvent rien ne " +
-    "manquera : dotenv ne vit que dans les groupes development et test. Si la sandbox a besoin " +
+    "Écartez ces fichiers, par la clé exclude: de railsbox.yml ou par une ligne « /.env* » ou " +
+    "« /.bundle » dans le .dockerignore de l'application (Rails les génère depuis 7.1). Le plus " +
+    "souvent rien ne manquera : dotenv ne vit que dans les groupes development et test, et " +
+    "l'image règle déjà Bundler sans .bundle/config. Si la sandbox a besoin " +
     "d'une de ces variables, déclarez-la avec une valeur FACTICE dans le bloc env:. Si les " +
     "valeurs du fichier sont DÉJÀ factices, nommez les variables : env_assume_public: [MA_CLE], " +
     "une entrée par clé. Si un vrai secret a déjà été publié par une construction antérieure, " +
