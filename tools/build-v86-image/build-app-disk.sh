@@ -462,6 +462,14 @@ if [ "${ASSETS_STAGE:-aucun}" = "amd64" ]; then
   # que le garde-fou « aucun asset » ne voit pas — Tailwind produit ses
   # fichiers, la construction réussit, et le bundle React reste sur l'étage.
   HORS_EXPORT="$ASSETS_CONTEXT/.railsbox-hors-export"
+  # Écrit dans le conteneur, par des dépendances tierces : un lien symbolique
+  # désignerait ici un fichier de l'HÔTE, recopié dans un journal public.
+  if [ -L "$HORS_EXPORT" ]; then
+    echo "✗ .railsbox-hors-export est un lien symbolique : construction refusée." >&2
+    echo "  Une dépendance l'a posé pendant la compilation des assets. Le suivre lirait" >&2
+    echo "  un fichier de cette machine. Cherchez laquelle avant de reconstruire." >&2
+    exit 1
+  fi
   if [ -s "$HORS_EXPORT" ]; then
     echo "⚠ Répertoires produits par les builds mais NON exportés vers la sandbox :" >&2
     sed 's/^/    /' "$HORS_EXPORT" >&2
@@ -523,6 +531,14 @@ echo "→ Export de l'arbre /app…"
 CONTAINER_ID="$(docker create --platform linux/386 "$IMAGE_TAG")"
 docker export "$CONTAINER_ID" | tar -xf - -C "$WORK_DIR" app
 docker rm "$CONTAINER_ID" >/dev/null
+# Tout ce qui suit lit cet arbre, mke2fs compris. Un lien symbolique à sa place
+# désignerait un dossier de l'HÔTE, qui partirait sur un disque public.
+if [ -L "$WORK_DIR/app" ]; then
+  echo "✗ /app est un lien symbolique dans l'image : construction refusée." >&2
+  echo "  Une dépendance ou un script de construction l'a remplacé. Le suivre publierait" >&2
+  echo "  des fichiers de cette machine. Cherchez lequel avant de reconstruire." >&2
+  exit 1
+fi
 
 # Marqueur posé par app.Dockerfile quand les seeds ont tourné sans rien insérer.
 # La panne qu'il révèle est SILENCIEUSE par nature : la construction est verte,
