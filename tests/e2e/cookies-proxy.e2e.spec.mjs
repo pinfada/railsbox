@@ -309,6 +309,7 @@ test.describe("Bocal à cookies du proxy", () => {
   });
 
   test("credentials omit écarte les Cookie et les Set-Cookie", async () => {
+    expect((await requete(page, "/app/posts/new")).statut).toBe(200);
     await requete(page, "/app/deconnexion", { credentials: "omit" });
     expect((await requetesGuest(page)).at(-1).cookie).toBe("");
     await requete(page, "/app/posts/1");

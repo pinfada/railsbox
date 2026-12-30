@@ -1157,7 +1157,11 @@ async function cookieHeaderFor(requestPath) {
  * @returns {Promise<Array<{ name: string, value: string, path: string }>>}
  */
 async function documentCookies() {
-  if (!state.canalPeutRapporterCookies) return [];
+  if (!state.canalCoquille) return [];
+  if (!state.canalPeutRapporterCookies) {
+    demanderALaCoquille({ type: "cookies-document-diagnostic" });
+    return [];
+  }
   if (state.documentCookieNames.size === 0) {
     // La coquille peut signaler une migration nécessaire sans attendre de rapport.
     demanderALaCoquille({ type: "cookies-document-request" });

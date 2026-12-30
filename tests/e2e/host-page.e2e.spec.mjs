@@ -33,6 +33,25 @@ test("les détails restent masqués avant le démarrage du JavaScript", async ({
   }
 });
 
+test("signale les cookies JavaScript lorsque la coquille est ouverte sur index.html", async ({
+  page,
+  baseURL,
+}) => {
+  await blockExternalTraffic(page);
+  await page.context().addCookies([
+    {
+      name: "timezone",
+      value: "Europe/Paris",
+      domain: new URL(baseURL).hostname,
+      path: "/index.html",
+    },
+  ]);
+  await page.goto("/index.html");
+  const journal = page.locator("#boot-log");
+  await expect(journal).toContainText("ouvrez la racine de publication (/)");
+  await expect(journal).not.toContainText("Europe/Paris");
+});
+
 test.describe("Page hôte", () => {
   test.beforeEach(async ({ page }) => {
     await blockExternalTraffic(page);

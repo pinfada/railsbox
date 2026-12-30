@@ -359,6 +359,7 @@ let election = null;
 let vmInstance = null;
 let artifactConfig = null;
 let cookiesNonDeclaresSignales = false;
+let cookiesHorsRacineSignales = false;
 const MAX_LOG_LINES = 800;
 const BADGE_IDS = ["sw", "coi", "vm", "http"];
 
@@ -610,6 +611,7 @@ async function start() {
   // fabriquée est le premier renseignement à donner. Le journal étant replié
   // par défaut sur une sandbox publiée, le visiteur ne la voit pas.
   logLine(`railsbox ${VERSION_RAILSBOX}`);
+  signalerCookiesHorsRacine();
   etape("serviceWorker");
   logLine("Enregistrement du Service Worker proxy…");
   // updateViaCache: "none" — le défaut (« imports ») contourne le cache HTTP
@@ -942,6 +944,7 @@ function onWorkerMessage(event) {
   if (donnees?.type === "bridge-port-request" && vmInstance) sendBridgePort(vmInstance);
   if (donnees?.type === "artifact-config-request") declareArtifacts(artifactConfig);
   if (donnees?.type === "cookies-document-request") sendDocumentCookies(donnees.id);
+  if (donnees?.type === "cookies-document-diagnostic") signalerCookiesHorsRacine();
   if (donnees?.type === "session-expiree") traiterSessionExpiree();
 }
 
@@ -1076,6 +1079,15 @@ function sendDocumentCookies(id) {
     );
   }
   commander({ type: "cookies-document", id, cookie: serializeCookies(allowed) });
+}
+
+function signalerCookiesHorsRacine() {
+  if (cookiesHorsRacineSignales || window.location.pathname === SHELL_PATH || !document.cookie)
+    return;
+  cookiesHorsRacineSignales = true;
+  logLine(
+    `[proxy] Cookies JavaScript ignorés à cette adresse. Pour activer leur relais, ouvrez la racine de publication (${SHELL_PATH}).`,
+  );
 }
 
 /** @param {Record<string, any> | null} config */
