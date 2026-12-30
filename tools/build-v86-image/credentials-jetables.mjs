@@ -50,13 +50,15 @@ import { createCipheriv, randomBytes } from "node:crypto";
 import {
   appendFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEROGATION_CLES, clesDeCredentials } from "../detect/fichiers-secrets.mjs";
 
@@ -254,6 +256,36 @@ export function genererPaire(alea = randomBytes, credentialsScalaires = []) {
   return { cle, contenu: chiffrerCredentials(clair, cle), clair };
 }
 
+/** Écriture refusée : un lien symbolique la ferait sortir du contexte. */
+export class LienHorsContexte extends Error {}
+
+/**
+ * Refuse d'écrire à travers un lien symbolique qui mène hors du contexte.
+ *
+ * Le contexte est une copie, mais ses liens absolus désignent toujours les
+ * fichiers du mainteneur : y écrire remplacerait ses vrais credentials.
+ * @param {string} racine racine du contexte de construction
+ * @param {string} relatif chemin où écrire, ou l'un de ses dossiers
+ * @throws {LienHorsContexte} si le chemin réel sort du contexte, ou n'existe pas
+ */
+function exigerDansLeContexte(racine, relatif) {
+  let existant = resolve(racine, relatif);
+  while (!lstatSync(existant, { throwIfNoEntry: false })) existant = dirname(existant);
+  const contexte = realpathSync(racine);
+  let reel = "";
+  try {
+    reel = realpathSync(existant);
+  } catch {
+    // Lien rompu : rien à écrire derrière, donc même refus.
+  }
+  if (reel === contexte || reel.startsWith(contexte + sep)) return;
+  throw new LienHorsContexte(
+    `${relative(racine, existant)} mène hors de l'application par un lien symbolique : ` +
+      "la paire jetable y remplacerait vos vrais fichiers.\n" +
+      "  Remplacez ce lien par le fichier ou le dossier lui-même.",
+  );
+}
+
 /**
  * Ajoute au `.dockerignore` du CONTEXTE les négations qui réintègrent les paires.
  *
@@ -263,10 +295,12 @@ export function genererPaire(alea = randomBytes, credentialsScalaires = []) {
  * @param {string} racine racine du contexte de construction
  * @param {...Paire} paires paires à réintégrer
  * @returns {boolean} vrai si le fichier a été complété
+ * @throws {LienHorsContexte} si le fichier est un lien vers l'extérieur
  */
 export function reintegrerDansDockerignore(racine, ...paires) {
   const chemin = resolve(racine, ".dockerignore");
   if (!existsSync(chemin)) return false;
+  exigerDansLeContexte(racine, ".dockerignore");
   const existant = readFileSync(chemin, "utf8");
   if (existant.includes(MARQUEUR_DOCKERIGNORE)) return false;
   const separateur = existant === "" || existant.endsWith("\n") ? "" : "\n";
@@ -306,6 +340,7 @@ function ecarterCles(racine) {
  * @param {string} racine racine du contexte de construction
  * @param {{env?: string, envManifest?: string, keep?: boolean, cleAssumeePublique?: boolean, alea?: (taille: number) => Buffer}} [options] réglages
  * @returns {Substitution} ce qui a été fait
+ * @throws {LienHorsContexte} si l'écriture sortirait du contexte
  */
 export function substituerCredentials(racine, options = {}) {
   const {
@@ -339,6 +374,7 @@ export function substituerCredentials(racine, options = {}) {
     [une.contenu, contenu],
   ])) {
     const chemin = resolve(racine, relatif);
+    exigerDansLeContexte(racine, dirname(relatif));
     mkdirSync(dirname(chemin), { recursive: true });
     // Un lien est remplacé, pas suivi : il mènerait aux vrais credentials.
     rmSync(chemin, { force: true });
@@ -412,11 +448,17 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     process.stderr.write("Usage : node credentials-jetables.mjs <contexte-de-construction>\n");
     process.exitCode = 2;
   } else {
-    const resultat = substituerCredentials(racine, {
-      envManifest: process.env.APP_ENV_MANIFEST ?? "",
-      keep: process.env[KEEP_VARIABLE] === "1",
-      cleAssumeePublique: process.env.PUBLISH_CREDENTIALS_KEY === "1",
-    });
-    process.stdout.write(`${formaterRapport(resultat)}\n`);
+    try {
+      const resultat = substituerCredentials(racine, {
+        envManifest: process.env.APP_ENV_MANIFEST ?? "",
+        keep: process.env[KEEP_VARIABLE] === "1",
+        cleAssumeePublique: process.env.PUBLISH_CREDENTIALS_KEY === "1",
+      });
+      process.stdout.write(`${formaterRapport(resultat)}\n`);
+    } catch (error) {
+      if (!(error instanceof LienHorsContexte)) throw error;
+      process.stderr.write(`✗ ${error.message}\n`);
+      process.exitCode = 1;
+    }
   }
 }
