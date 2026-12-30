@@ -17,6 +17,12 @@
 
 import { pathToFileURL } from "node:url";
 
+/**
+ * La page vit sur la branche `adoption`, dont les autres fichiers sont figés : ses
+ * liens visent `main`, sans quoi l'on éditerait une vieille liste d'utilisateurs.
+ */
+const MAIN = "https://github.com/pinfada/railsbox/blob/main";
+
 /** @typedef {{ vues?: number, vuesUniques?: number, clones?: number, clonesUniques?: number }} Trafic */
 
 /**
@@ -116,7 +122,7 @@ ${
     : "_Personne ne s'est encore déclaré. Si railsbox vous sert, ajoutez-vous : c'est le seul retour que le projet reçoit — et **la seule façon d'apparaître depuis un dépôt privé**, qu'aucune détection ne verra jamais._"
 }
 
-Liste tenue à la main, dans [docs/utilisateurs.md](utilisateurs.md) — le seul
+Liste tenue à la main, dans [docs/utilisateurs.md](${MAIN}/docs/utilisateurs.md) — le seul
 fichier à modifier : cette page-ci est régénérée chaque semaine.
 
 ## Sandboxes publiques détectées
@@ -139,7 +145,7 @@ ${misesEnGarde.map((m) => `- ${m}`).join("\n")}
 
 *Page générée par \`.github/workflows/mesurer-adoption.yml\`. Pour figurer
 comme utilisateur — y compris depuis un dépôt privé — voir « Qui l'utilise »
-dans le [README](../README.md).*
+dans le [README](${MAIN}/README.md).*
 `;
 }
 

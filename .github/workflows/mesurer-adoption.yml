@@ -1,10 +1,14 @@
-# Capture hebdomadaire de l'adoption, écrite dans le dépôt.
+# Capture hebdomadaire de l'adoption, écrite dans le dépôt, branche `adoption`.
 #
 # POURQUOI UNE CAPTURE. L'API de trafic de GitHub n'expose que QUATORZE JOURS.
 # Chaque semaine non capturée est définitivement perdue : il n'existe aucun
 # moyen de la reconstituer après coup. En committant la mesure, l'historique
 # git devient la série temporelle — sans base de données, sans service, et
 # publiable puisque le dépôt est public.
+#
+# POURQUOI UNE BRANCHE À PART. `main` n'accepte que des demandes de fusion, sans
+# exception, et les réglages du dépôt n'autorisent pas Actions à en ouvrir. La
+# mesure ne vaut ni une dérogation ni un réglage de plus : elle a sa branche.
 #
 # CE QU'ELLE NE MESURERA JAMAIS. Un dépôt PRIVÉ qui utilise railsbox est
 # invisible : aucune recherche ne le voit, aucun compteur ne le distingue. Ce
@@ -55,6 +59,15 @@ jobs:
           set -eu
           git config user.email "actions@github.com"
           git config user.name "railsbox"
+          cp docs/adoption.md "$RUNNER_TEMP/adoption.md"
+          # La première mesure naît de main, donc à la suite de la série déjà
+          # capturée ; chacune suit ensuite la précédente. Aucune poussée forcée :
+          # mieux vaut un échec visible qu'une série réécrite.
+          if git ls-remote --exit-code origin refs/heads/adoption >/dev/null; then
+            git fetch --depth=1 origin refs/heads/adoption
+            git checkout --quiet --force --detach FETCH_HEAD
+          fi
+          cp "$RUNNER_TEMP/adoption.md" docs/adoption.md
           git add docs/adoption.md
           # Rien de neuf : pas de commit vide. Une semaine identique à la
           # précédente est une information, mais pas un commit.
@@ -63,4 +76,4 @@ jobs:
             exit 0
           fi
           git commit -m "chore: mesure d'adoption du $(date -u '+%d/%m/%Y')"
-          git push
+          git push origin HEAD:refs/heads/adoption
