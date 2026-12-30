@@ -11,6 +11,12 @@
 // dans le doute, le fichier est réputé LIVRÉ. Un refus à tort se lève d'une
 // ligne ; un secret publié ne se reprend pas.
 
+import { lstatSync, readlinkSync } from "node:fs";
+import { join, posix } from "node:path";
+
+/** Au-delà, un lien est réputé tourner en rond. */
+const LIENS_MAX = 100;
+
 /** Ce qu'un segment de motif peut porter sans que cette relecture l'interprète. */
 const ILLISIBLE = /[?[\]\\]|^\.\.$|\*\*./;
 
@@ -84,4 +90,39 @@ export function ecarteParDockerignore(source, chemin) {
     if (illisible ? negation : cheminCorrespond(motif, segments)) ecarte = !negation;
   }
   return ecarte;
+}
+
+/**
+ * Le fichier que BuildKit lit sous le nom `.dockerignore`.
+ *
+ * Quand c'est un lien symbolique, BuildKit le résout DANS le contexte, une copie
+ * de l'application, et n'en sort jamais : « / » y est la racine du contexte, et
+ * « .. » ne remonte pas plus haut. Le système, lui, suit le lien jusqu'à un
+ * fichier que BuildKit ne verra pas. Les « .. » sont retirés du chemin AVANT de
+ * suivre les liens, à l'inverse du système : `alias/../regles` est `regles`.
+ * @param {string} racine racine de l'application ou du contexte de construction
+ * @param {(chemin: string) => boolean} [estExclu] ce que le contexte n'emporte pas
+ * @returns {string|null} chemin relatif sans aucun lien, ou `null` s'il n'y a rien à lire
+ */
+export function cheminDuDockerignore(racine, estExclu = () => false) {
+  let chemin = "/.dockerignore";
+  for (let liens = 0; liens <= LIENS_MAX; liens += 1) {
+    const segments = chemin.split("/").filter(Boolean);
+    let suivant = null;
+    for (let rang = 1; rang <= segments.length && suivant === null; rang += 1) {
+      const atteint = segments.slice(0, rang).join("/");
+      const etat = lstatSync(join(racine, atteint), { throwIfNoEntry: false });
+      if (!etat || estExclu(atteint)) return null;
+      if (!etat.isSymbolicLink()) {
+        if (rang < segments.length && !etat.isDirectory()) return null;
+        continue;
+      }
+      const cible = readlinkSync(join(racine, atteint)).replaceAll("\\", "/");
+      const depart = cible.startsWith("/") ? "/" : posix.dirname(`/${atteint}`);
+      suivant = posix.join(depart, cible, ...segments.slice(rang));
+    }
+    if (suivant === null) return segments.join("/");
+    chemin = suivant;
+  }
+  return null;
 }

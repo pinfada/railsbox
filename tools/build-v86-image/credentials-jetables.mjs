@@ -60,6 +60,7 @@ import {
 } from "node:fs";
 import { dirname, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { cheminDuDockerignore } from "../detect/dockerignore.mjs";
 import { DEROGATION_CLES, clesDeCredentials } from "../detect/fichiers-secrets.mjs";
 
 /** Environnement Rails de la sandbox : le disque est bâti et démarre en production. */
@@ -298,9 +299,12 @@ function exigerDansLeContexte(racine, relatif) {
  * @throws {LienHorsContexte} si le fichier est un lien vers l'extérieur
  */
 export function reintegrerDansDockerignore(racine, ...paires) {
-  const chemin = resolve(racine, ".dockerignore");
-  if (!existsSync(chemin)) return false;
-  exigerDansLeContexte(racine, ".dockerignore");
+  const applique = cheminDuDockerignore(racine);
+  if (applique === null) {
+    if (existsSync(resolve(racine, ".dockerignore"))) exigerDansLeContexte(racine, ".dockerignore");
+    return false;
+  }
+  const chemin = resolve(racine, applique);
   const existant = readFileSync(chemin, "utf8");
   if (existant.includes(MARQUEUR_DOCKERIGNORE)) return false;
   const separateur = existant === "" || existant.endsWith("\n") ? "" : "\n";

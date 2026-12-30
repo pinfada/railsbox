@@ -81,9 +81,8 @@ Le plus souvent rien ne manque ensuite, `dotenv` ne vivant que dans les groupes
 factice, dans `env:`. Trois précisions :
 
 - un fichier que votre `.dockerignore` écarte déjà — `/.env*`, que Rails génère
-  depuis 7.1 — n'est pas relu. Un `.dockerignore` en lien symbolique ne compte
-  que si ce lien est relatif et ne sort jamais de l'application : BuildKit
-  n'applique pas les autres ;
+  depuis 7.1 — n'est pas relu. Un `.dockerignore` en lien symbolique vers un
+  fichier hors de l'application n'écarte rien : BuildKit ne l'y suit pas ;
 - dans `.env.example`, `.env.development` et `.env.test`, faits pour être
   versionnés, seul un jeton réel est refusé ;
 - `env_assume_public:` couvre aussi ces variables, sauf si `env:` déclare la même
@@ -147,8 +146,9 @@ applications.
   sandbox servira : ils restent intacts.
 
 Un `.dockerignore` fourni par votre application est **conservé et appliqué**
-par BuildKit, en plus de ce filtrage. S'il est un lien symbolique, il doit être
-relatif et rester dans l'application : BuildKit ignore les autres.
+par BuildKit, en plus de ce filtrage. S'il est un lien symbolique,
+BuildKit le résout dans l'application, jamais au-dehors : un fichier de règles
+partagé entre plusieurs dépôts n'est donc pas appliqué.
 
 La clé `exclude:` **ajoute** vos propres chemins — un dossier de médias de
 démonstration, un jeu de fixtures lourd. Comme `assets.output`, elle n'accepte

@@ -176,25 +176,41 @@ test("ce que la construction n'embarque pas n'est pas reproché", async () => {
 for (const [cas, cible, manifest, applique] of /** @type {const} */ ([
   ["relatif vers l'extérieur", "../partage/regles", {}, false],
   ["absolu vers l'extérieur", "@/partage/regles", {}, false],
-  ["absolu vers l'intérieur", "@/app/docker/regles", {}, false],
+  ["absolu, par son chemin sur cette machine", "@/app/docker/regles", {}, false],
   ["qui sort de l'application et y revient", "../app/docker/regles", {}, false],
   ["vers un lien qui sort", "docker/lien", {}, false],
   ["à travers un dossier qui sort", "dehors/regles", {}, false],
   ["vers un fichier absent", "docker/absent", {}, false],
+  ["vers un dossier", "docker", {}, false],
+  ["à travers un fichier ordinaire", "regles/docker", {}, false],
   ["qui tourne en rond", ".dockerignore", {}, false],
   ["vers un fichier exclu du contexte", "docker/regles", { excludePaths: ["docker"] }, false],
+  ["qui remonte depuis un dossier en lien", "alias/../regles", {}, false],
   ["qui reste dans l'application", "docker/regles", {}, true],
   ["vers un lien qui reste dans l'application", "docker/relais", {}, true],
+  ["à travers un dossier en lien", "alias/regles", {}, true],
+  ["absolu, depuis la racine du contexte", "/docker/regles", {}, true],
+  ["qui bute sur la racine du contexte", "../docker/regles", {}, true],
+  [
+    "qui ne fait que nommer un dossier exclu",
+    "autre/../docker/regles",
+    { excludePaths: ["autre"] },
+    true,
+  ],
 ])) {
   test(`un .dockerignore en lien ${cas} ${applique ? "écarte" : "n'écarte pas"} le .env`, async () => {
     const parent = await application({
       "partage/regles": "/.env*\n",
+      "app/regles": "# rien\n",
+      "app/autre/rien": "",
       "app/docker/regles": "/.env*\n",
+      "app/docker/sous/regles": "/.env*\n",
       "app/.env": "API_TOKEN=n0t-a-real-one\n",
     });
     const racine = join(parent, "app");
     await symlink("../../partage/regles", join(racine, "docker/lien"));
     await symlink("../docker/./regles", join(racine, "docker/relais"));
+    await symlink("docker/sous", join(racine, "alias"));
     await symlink("../partage", join(racine, "dehors"));
     await symlink(cible.replace("@", parent), join(racine, ".dockerignore"));
     const findings = await fichiersSecretsFindings(racine, manifest);
