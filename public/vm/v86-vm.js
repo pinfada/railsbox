@@ -80,7 +80,9 @@ const valuelessKey = (key) => `sans-valeur:${key}`;
 // page. Voir interdireInstantanes().
 let instantanesInterdits = false;
 // Date du dernier passage en privé, rangée à côté des instantanés pour les AUTRES
-// onglets : l'un d'eux peut finir une capture après l'effacement. Ce module est
+// onglets : l'un d'eux peut finir une capture après l'effacement. Rien ne la
+// retire, pas même un retour en public : elle ne gêne que les onglets plus vieux
+// qu'elle. Une sandbox toujours publique n'en a jamais. Ce module est
 // chargé juste après la lecture de v86-config.json, dont il date la réponse.
 const CLE_INTERDICTION = "interdiction";
 const REPONSE_LUE_LE = Date.now();
@@ -213,7 +215,7 @@ async function resolveSnapshot(snapshotKey, config, onConsole) {
 }
 
 async function purgeSnapshot(onConsole) {
-  await snapshotDelete().catch(() => {});
+  await snapshotKeepOnly(null).catch(() => {});
   onConsole("[v86] boot à froid demandé (?fresh=1) — instantané purgé");
   return { state: null, fromCache: false };
 }
@@ -469,7 +471,7 @@ function snapshotOpenDb() {
  */
 export function interdireInstantanes() {
   instantanesInterdits = true;
-  return snapshotDelete((store) => store.put(Date.now(), CLE_INTERDICTION));
+  return snapshotReplaceAll((store) => store.put(Date.now(), CLE_INTERDICTION));
 }
 
 async function snapshotGet(key) {
@@ -507,6 +509,7 @@ async function snapshotPut(key, buffer) {
       }
       // Un seul instantané conservé : on purge avant d'écrire (clés = configs).
       store.clear();
+      if (interdiction.result) store.put(interdiction.result, CLE_INTERDICTION);
       store.put(buffer, key);
     };
     transaction.oncomplete = () => resolve();
@@ -515,7 +518,7 @@ async function snapshotPut(key, buffer) {
 }
 
 /**
- * @param {string} keptKey seul instantané à garder, s'il existe
+ * @param {string | null} keptKey seul instantané à garder, s'il existe
  * @returns {Promise<void>}
  */
 async function snapshotKeepOnly(keptKey) {
@@ -535,16 +538,16 @@ async function snapshotKeepOnly(keptKey) {
 }
 
 /**
- * @param {(store: IDBObjectStore) => void} [ensuite] écriture de la même transaction
+ * @param {(store: IDBObjectStore) => void} ecrire écriture de la même transaction
  * @returns {Promise<void>}
  */
-async function snapshotDelete(ensuite = () => {}) {
+async function snapshotReplaceAll(ecrire) {
   const db = await snapshotOpenDb();
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(SNAPSHOT_STORE, "readwrite");
     const store = transaction.objectStore(SNAPSHOT_STORE);
     store.clear();
-    ensuite(store);
+    ecrire(store);
     transaction.oncomplete = () => resolve();
     transaction.onerror = () => reject(transaction.error);
   });

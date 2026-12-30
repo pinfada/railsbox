@@ -114,7 +114,7 @@ const SELON_L_IDENTITE = /(?:^|,)\s*(?:cookie|authorization|\*)\s*(?:,|$)/i;
  */
 export function estDistributionPrivee(headers) {
   // Une valeur entre guillemets peut porter des virgules : ce ne sont pas des directives.
-  const directives = (lireEnTete(headers, "cache-control") ?? "").replace(/"[^"]*"/g, "");
+  const directives = (lireEnTete(headers, "cache-control") ?? "").replace(/"(?:\\.|[^"\\])*"/g, "");
   return RESERVEE.test(directives) || SELON_L_IDENTITE.test(lireEnTete(headers, "vary") ?? "");
 }
 

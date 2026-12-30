@@ -314,39 +314,65 @@ test.describe("Une distribution privée ne laisse aucun instantané sur le poste
     expect((await conserve(page)).instantanes).toEqual([]);
   });
 
-  test("un autre onglet, resté sur l'ancienne réponse, ne réécrit rien", async ({
-    page,
-    context,
-  }) => {
-    // L'onglet évincé se recharge ; tant que le réseau n'a pas répondu, son
-    // document vit encore et sa capture peut aboutir APRÈS l'effacement.
-    await page.addInitScript(() => {
-      const vue = /** @type {any} */ (globalThis);
-      vue.__instantaneRetenu = new Promise((resoudre) => {
-        vue.__signal = new vue.BroadcastChannel("relacher");
-        vue.__signal.onmessage = resoudre;
+  for (const [cas, retour] of /** @type {const} */ ([
+    ["resté sur l'ancienne réponse", null],
+    ["même après un retour en public", "ordinaire"],
+    ["même après un démarrage à froid demandé", "fresh"],
+  ])) {
+    test(`un autre onglet ne réécrit rien, ${cas}`, async ({ page, context }) => {
+      // L'onglet évincé se recharge ; tant que le réseau n'a pas répondu, son
+      // document vit encore et sa capture peut aboutir APRÈS l'effacement.
+      await page.addInitScript(() => {
+        const vue = /** @type {any} */ (globalThis);
+        const signal = new vue.BroadcastChannel("capture");
+        const transaction = vue.IDBDatabase.prototype.transaction;
+        vue.__instantaneRetenu = new Promise((resoudre) => {
+          signal.onmessage = () => {
+            vue.IDBDatabase.prototype.transaction = function (...args) {
+              const ecriture = transaction.apply(this, args);
+              ecriture.addEventListener("complete", () => signal.postMessage("terminee"));
+              return ecriture;
+            };
+            resoudre(null);
+          };
+        });
       });
-    });
-    await servirCoquilleReelle(context, { reponse: { headers: PAGES } });
-    await page.goto("/");
-    await expect(journal(page)).toContainText("Sauvegarde de l'instantané");
+      await servirCoquilleReelle(context, { reponse: { headers: PAGES } });
+      await page.goto("/");
+      await expect(journal(page)).toContainText("Sauvegarde de l'instantané");
+      await page.evaluate(() => {
+        /** @type {any} */ (globalThis).__vm._emulator.memoire.env.ancienne = "capture périmée";
+      });
 
-    await servirCoquilleReelle(context, { reponse: { headers: PRIVEE } });
-    const suivant = await context.newPage();
-    await suivant.goto("/");
-    await context.route(suivant.url(), () => {});
-    await suivant.getByRole("button", { name: "Reprendre la sandbox dans cet onglet" }).click();
-    await attendreApplication(suivant);
-    await expect(journal(suivant)).toContainText("instantané non conservé");
+      await servirCoquilleReelle(context, { reponse: { headers: PRIVEE } });
+      const suivant = await context.newPage();
+      await suivant.goto("/");
+      const accueil = suivant.url();
+      const rechargement = new Promise((resoudre) => context.route(accueil, resoudre));
+      await suivant.getByRole("button", { name: "Reprendre la sandbox dans cet onglet" }).click();
+      await rechargement;
+      await attendreApplication(suivant);
+      await expect(journal(suivant)).toContainText("instantané non conservé");
+      await context.unroute(accueil);
 
-    await suivant.evaluate(() => {
-      new /** @type {any} */ (globalThis).BroadcastChannel("relacher").postMessage("");
+      if (retour) {
+        await servirCoquilleReelle(context, { reponse: { headers: PAGES } });
+        await suivant.goto(retour === "fresh" ? "/?fresh=1" : "/");
+        await expect(journal(suivant)).toContainText("instantané sauvegardé");
+      }
+      await suivant.evaluate(
+        () =>
+          new Promise((resoudre) => {
+            const signal = new /** @type {any} */ (globalThis).BroadcastChannel("capture");
+            signal.onmessage = resoudre;
+            signal.postMessage("relacher");
+          }),
+      );
+      const { instantanes } = await conserve(suivant);
+      expect(instantanes).toHaveLength(retour ? 1 : 0);
+      expect(instantanes.join()).not.toContain("capture périmée");
     });
-    // Rien n'annonce une écriture qui n'a pas lieu : on lui laisse le temps.
-    await suivant.waitForTimeout(700);
-    expect((await conserve(suivant)).instantanes).toEqual([]);
-    await context.unroute(suivant.url());
-  });
+  }
 
   test("une copie dont la lecture est déjà partie n'est pas restaurée", async ({ page }) => {
     // Avec une valeur saisie : sa clé est lue la première, donc avant l'effacement.

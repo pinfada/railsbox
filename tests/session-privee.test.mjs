@@ -201,6 +201,7 @@ test("une sandbox publique n'est jamais prise pour privée", () => {
     { "Cache-Control": "public, max-age=0" }, // serve.mjs, morceaux
     { "Cache-Control": "no-cache" }, // serve.mjs, le reste
     { "Cache-Control": 'public, max-age=600, ext="a, private, b"' },
+    { "Cache-Control": String.raw`public, max-age=600, ext="a\", private, b"` },
     { "Cache-Control": "proxy-revalidate, x-private=1", Vary: "X-Cookie-Consent, Origin" },
   ]) {
     assert.equal(estDistributionPrivee(new Headers(headers)), false, JSON.stringify(headers));
