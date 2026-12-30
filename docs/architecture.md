@@ -70,7 +70,9 @@ dans [`SECURITY.md`](../SECURITY.md)).
 5. `bootVm()` cherche un instantané mémoire : d'abord le cache IndexedDB de ce
    navigateur (`rib-v86-snapshots`), sinon l'instantané pré-calculé livré avec
    la sandbox, téléchargé et décompressé au vol. `?fresh=1` purge et force un
-   boot à froid.
+   boot à froid. Dans une distribution privée (`interditInstantane`,
+   `shared/session-privee.js`), le cache local n'est ni lu ni écrit : il
+   survivrait à la session.
 6. v86 démarre avec deux disques : `hda` = le rootfs mutualisé (URL **absolue
    cross-origin** vers le dépôt d'artefacts, morceaux zstd) et `hdb` = le disque
    applicatif (chemin **relatif**, publié à côté de la coquille). Cette

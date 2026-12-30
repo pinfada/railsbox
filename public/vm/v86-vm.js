@@ -76,6 +76,9 @@ const SNAPSHOT_STORE = "states";
 // réparation. Sous la clé nue, tout instantané qui peut en porter, y compris
 // ceux d'avant cette distinction. « Session seulement » ne garde que le premier.
 const valuelessKey = (key) => `sans-valeur:${key}`;
+// Vrai dès que la distribution se révèle privée, et jusqu'à la fermeture de la
+// page. Voir interdireInstantanes().
+let instantanesInterdits = false;
 
 /**
  * @param {{
@@ -104,6 +107,7 @@ export async function bootVm({ onConsole = () => {}, config, fresh = false }) {
   // Deux sources, dans l'ordre : le cache IndexedDB de ce navigateur, puis
   // l'instantané pré-calculé livré avec l'image (aucun utilisateur final ne
   // devrait jamais subir un boot à froid). ?fresh=1 purge et force le froid.
+  // Une distribution privée n'a que la seconde source : interdireInstantanes().
   const snapshotKey = JSON.stringify(config);
   const snapshot = fresh
     ? await purgeSnapshot(onConsole)
@@ -358,6 +362,9 @@ function createFacade(emulator, state, onConsole, snapshot) {
     if (snapshot.wasRestored) {
       return "[v86] VM restaurée depuis l'instantané — pas de nouvelle sauvegarde";
     }
+    if (instantanesInterdits) {
+      return "[v86] distribution privée — instantané non conservé sur ce poste";
+    }
     const isRefused = () => snapshot.hasVisitorValues && !keepsValues();
     const refusal =
       "[v86] valeurs en session seulement — instantané non conservé, prochain boot à froid";
@@ -446,7 +453,22 @@ function snapshotOpenDb() {
   });
 }
 
+/**
+ * Distribution privée : plus aucun instantané lu ni écrit d'ici la fermeture de
+ * la page, et ceux d'avant sont effacés.
+ *
+ * Une copie locale survivrait à la session, et rien ne dirait à quel compte
+ * elle appartient : le cookie de session est hors de portée de cette page.
+ * L'interdiction tient même si l'effacement échoue.
+ * @returns {Promise<void>}
+ */
+export function interdireInstantanes() {
+  instantanesInterdits = true;
+  return snapshotDelete();
+}
+
 async function snapshotGet(key) {
+  if (instantanesInterdits) return null;
   const db = await snapshotOpenDb();
   const read = (storedKey) =>
     new Promise((resolve, reject) => {
@@ -464,6 +486,9 @@ async function snapshotGet(key) {
  */
 async function snapshotPut(key, buffer) {
   const db = await snapshotOpenDb();
+  // Relu ICI, sans attente avant l'ouverture de la transaction : une session
+  // perdue pendant la capture aurait sinon effacé trop tôt.
+  if (instantanesInterdits) throw new Error("distribution privée");
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(SNAPSHOT_STORE, "readwrite");
     // Un seul instantané conservé : on purge avant d'écrire (clés = configs).

@@ -28,6 +28,10 @@
 //   C6. `Vary: Cookie` sur les artefacts privés. Sans effet sur le cache
 //       applicatif du worker (il interroge avec `ignoreVary`), mais requis
 //       pour le cache HTTP du navigateur.
+//   C7. `Cache-Control: private` ou `no-store` sur les mêmes réponses, celle de
+//       v86-config.json comprise. C'est à elle que la coquille reconnaît une
+//       distribution privée et renonce à garder l'instantané de la VM sur le
+//       poste (`interditInstantane`, shared/session-privee.js).
 //
 // Logique pure, testée sans serveur : serve.mjs ne garde que le câblage HTTP.
 

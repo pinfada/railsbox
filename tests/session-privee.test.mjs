@@ -11,8 +11,11 @@ import {
   PLAFOND_RETENTION_MS,
   RESTAUREE,
   creerRetentionSession,
+  estDistributionPrivee,
   estRefusDeSession,
+  interditInstantane,
 } from "../public/shared/session-privee.js";
+import { refusDeSession } from "../tools/simuler-session.mjs";
 
 /** Horloge factice : les minuteries ne tirent que sur ordre. */
 function fakeTimers() {
@@ -172,4 +175,53 @@ test("restaurer ou abandonner hors épisode ne fait rien", () => {
   assert.equal(controleur.restaurer(), 0);
   assert.equal(controleur.abandonner(), 0);
   assert.equal(controleur.enCours(), false);
+});
+
+// --- Instantanés : ce qui interdit d'en garder une copie sur le poste -------
+
+test("une réponse réservée à une session désigne une distribution privée", () => {
+  for (const headers of [
+    { "Cache-Control": "private, no-store" },
+    { "Cache-Control": "max-age=600, Private" },
+    { "Cache-Control": 'private="set-cookie"' },
+    { "Cache-Control": "no-store" },
+    { Vary: "Cookie" },
+    { Vary: "Accept-Encoding, Authorization" },
+    { Vary: "*" },
+  ]) {
+    assert.equal(estDistributionPrivee(new Headers(headers)), true, JSON.stringify(headers));
+  }
+});
+
+test("une sandbox publique n'est jamais prise pour privée", () => {
+  for (const headers of [
+    {},
+    // Relevé sur https://pinfada.github.io/railsbox-demo/ le 30/12/2026.
+    { "Cache-Control": "max-age=600", Vary: "Accept-Encoding" },
+    { "Cache-Control": "public, max-age=0" }, // serve.mjs, morceaux
+    { "Cache-Control": "no-cache" }, // serve.mjs, le reste
+    { "Cache-Control": "proxy-revalidate, x-private=1", Vary: "X-Cookie-Consent, Origin" },
+  ]) {
+    assert.equal(estDistributionPrivee(new Headers(headers)), false, JSON.stringify(headers));
+  }
+});
+
+test("un accès servi ou refusé en privé interdit l'instantané, une panne non", () => {
+  const prives = new Headers({ "Cache-Control": "private, no-store" });
+  for (const status of [200, 206, 401, 403]) {
+    assert.equal(interditInstantane(status, prives), true, String(status));
+  }
+  // Les pages d'erreur des CDN portent souvent ces en-têtes, publiques ou non.
+  for (const status of [404, 429, 500, 502, 503]) {
+    assert.equal(interditInstantane(status, prives), false, String(status));
+  }
+  for (const status of [200, 401, 403]) {
+    assert.equal(interditInstantane(status, new Headers()), false, String(status));
+  }
+});
+
+test("le refus de session du contrat suffit, sans autre annonce", () => {
+  const { status, headers } = refusDeSession();
+  assert.equal(interditInstantane(status, headers), true);
+  assert.equal(interditInstantane(401, { [EN_TETE_AUTH]: AUTH_EXPIREE }), true);
 });

@@ -74,18 +74,29 @@ function emulateurFactice(variableRequise) {
 }
 
 /**
- * Remplace l'émulateur et la configuration dans tout le contexte.
+ * Remplace l'émulateur et la configuration dans tout le contexte. Un second
+ * appel remplace le premier : la même coquille, chez un hébergeur qui a changé
+ * d'avis.
  * @param {import("@playwright/test").BrowserContext} contexte
- * @param {{ variableRequise?: string }} [options]
+ * @param {{
+ *   variableRequise?: string,
+ *   configPubliee?: Record<string, unknown>,
+ *   reponse?: { status?: number, headers?: Record<string, string> },
+ * }} [options] `reponse` : ce que l'hébergeur dit en servant v86-config.json
  */
-export async function servirCoquilleReelle(contexte, { variableRequise } = {}) {
+export async function servirCoquilleReelle(
+  contexte,
+  { variableRequise, configPubliee = {}, reponse = {} } = {},
+) {
   await contexte.route("**/vendor/v86/libv86.js", (route) =>
     route.fulfill({
       contentType: "text/javascript",
       body: `(${emulateurFactice})(${JSON.stringify(variableRequise ?? null)});`,
     }),
   );
-  await contexte.route("**/disks/v86-config.json", (route) => route.fulfill({ json: CONFIG }));
+  await contexte.route("**/disks/v86-config.json", (route) =>
+    route.fulfill({ ...reponse, json: { ...CONFIG, ...configPubliee } }),
+  );
 }
 
 /**

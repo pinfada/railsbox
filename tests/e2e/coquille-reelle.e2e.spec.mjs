@@ -3,6 +3,7 @@
 // est factice.
 import { expect, test } from "@playwright/test";
 
+import { refusDeSession } from "../../tools/simuler-session.mjs";
 import { exposerVm } from "../bridage/exposer-vm.mjs";
 import { attendreApplication, servirCoquilleReelle } from "./coquille-reelle.mjs";
 
@@ -122,9 +123,10 @@ function conserve(page) {
 /**
  * Démarre une application à qui il manque une variable et saisit celle-ci.
  * @param {import("@playwright/test").Page} page
+ * @param {{ headers?: Record<string, string> }} [reponse] ce qu'annonce l'hébergeur
  */
-async function saisirLaValeur(page) {
-  await servirCoquilleReelle(page.context(), { variableRequise: VARIABLE });
+async function saisirLaValeur(page, reponse) {
+  await servirCoquilleReelle(page.context(), { variableRequise: VARIABLE, reponse });
   await page.goto("/");
   // Le tiroir s'ouvre seul : la variable manquante bloque le démarrage.
   await page.getByLabel(`Valeur de ${VARIABLE}`).fill(VALEUR);
@@ -197,6 +199,143 @@ test.describe("« Session seulement »", () => {
       vue.document.querySelector(".env-conserver").click();
     });
     await expect(page.locator(".env-etat")).toContainText("rien ne sera conservé");
+    await page.reload();
+    await expect(journal(page)).toContainText("instantané local trouvé");
+  });
+});
+
+test.describe("Une distribution privée ne laisse aucun instantané sur le poste", () => {
+  /** Ce qu'annonce un hébergeur qui sert un fichier au titulaire d'une session. */
+  const PRIVEE = { "cache-control": "private, no-store", vary: "Cookie" };
+  /** Ce qu'annonce GitHub Pages. */
+  const PAGES = { "cache-control": "max-age=600", vary: "Accept-Encoding" };
+  /** La coquille a renoncé à démarrer : le contrôle d'accès est déjà passé. */
+  const introuvable = /v86-config\.json introuvable/;
+
+  /**
+   * Une visite publique, qui laisse une copie : l'état d'un navigateur avant la
+   * mise à jour, ou avant que l'hébergeur n'exige une session.
+   * @param {import("@playwright/test").Page} page
+   */
+  async function laisserUneCopie(page) {
+    await servirCoquilleReelle(page.context(), { reponse: { headers: PAGES } });
+    await page.goto("/");
+    await expect(journal(page)).toContainText("instantané sauvegardé");
+    expect((await conserve(page)).instantanes).toHaveLength(1);
+  }
+
+  test("la mémoire de la VM n'y est jamais écrite", async ({ page }) => {
+    await saisirLaValeur(page, { headers: PRIVEE });
+    await appliquer(page);
+    await expect(journal(page)).toContainText(/instantané (sauvegardé|non conservé)/);
+    expect((await conserve(page)).instantanes).toEqual([]);
+  });
+
+  test("l'instantané publié est restauré sans y être copié", async ({ page, context }) => {
+    let telechargements = 0;
+    await servirCoquilleReelle(context, {
+      configPubliee: { state: "disks/coquille-reelle-state.bin" },
+      reponse: { headers: PRIVEE },
+    });
+    await context.route("**/disks/coquille-reelle-state*", (route) => {
+      if (route.request().url().endsWith(".json")) return route.fulfill({ status: 404 });
+      telechargements += 1;
+      return route.fulfill({ headers: PRIVEE, body: '{"env":{}}' });
+    });
+    for (const visite of [1, 2]) {
+      await page.goto("/");
+      await attendreApplication(page);
+      await expect(journal(page)).toContainText("restauration depuis l'instantané pré-calculé");
+      expect((await conserve(page)).instantanes, `visite ${visite}`).toEqual([]);
+      expect(telechargements, "chaque visite repasse par l'hébergeur").toBe(visite);
+    }
+  });
+
+  test("la copie d'une visite antérieure n'est ni restaurée ni gardée", async ({ page }) => {
+    // Rien ne dit que la session d'aujourd'hui est celle qui l'a laissée.
+    await laisserUneCopie(page);
+    await servirCoquilleReelle(page.context(), { reponse: { headers: PRIVEE } });
+    await page.reload();
+    await attendreApplication(page);
+    await expect(journal(page)).toContainText("instantané non conservé");
+    await expect(journal(page)).not.toContainText("instantané local trouvé");
+    expect((await conserve(page)).instantanes).toEqual([]);
+  });
+
+  for (const [cas, reponse] of /** @type {const} */ ([
+    ["expirée", { status: 401, headers: refusDeSession().headers }],
+    ["révoquée", { status: 403, headers: PRIVEE }],
+  ])) {
+    test(`session ${cas} : la copie est effacée`, async ({ page }) => {
+      await laisserUneCopie(page);
+      await servirCoquilleReelle(page.context(), { reponse });
+      await page.reload();
+      await expect(journal(page)).toContainText(introuvable);
+      expect((await conserve(page)).instantanes).toEqual([]);
+    });
+  }
+
+  /**
+   * L'hébergeur refuse une lecture de disque, sans avoir rien annoncé en servant
+   * la configuration.
+   * @param {import("@playwright/test").Page} page
+   */
+  async function perdreLaSession(page) {
+    const morceau = "disks/coquille-reelle-0-4096.ext2.zst";
+    await page
+      .context()
+      .route(`**/${morceau}`, (route) => route.fulfill({ ...refusDeSession(), body: "" }));
+    await page.evaluate((cible) => {
+      void fetch(cible).catch(() => {});
+    }, morceau);
+    await expect(journal(page)).toContainText("Session expirée");
+  }
+
+  test("une session perdue EN COURS de visite efface la copie", async ({ page }) => {
+    await laisserUneCopie(page);
+    await perdreLaSession(page);
+    await expect.poll(async () => (await conserve(page)).instantanes).toEqual([]);
+  });
+
+  test("une session perdue PENDANT l'écriture ne laisse rien non plus", async ({ page }) => {
+    await page.addInitScript(() => {
+      const vue = /** @type {any} */ (globalThis);
+      vue.__instantaneRetenu = new Promise((resoudre) => (vue.__relacher = resoudre));
+    });
+    await servirCoquilleReelle(page.context(), { reponse: { headers: PAGES } });
+    await page.goto("/");
+    await expect(journal(page)).toContainText("Sauvegarde de l'instantané");
+    await perdreLaSession(page);
+    // L'effacement est passé ; l'écriture, elle, n'est pas encore partie.
+    await expect.poll(async () => (await conserve(page)).instantanes).toEqual([]);
+    await page.evaluate(() => /** @type {any} */ (globalThis).__relacher());
+    await expect(journal(page)).toContainText(/[Ii]nstantané (sauvegardé|non sauvegardé)/);
+    expect((await conserve(page)).instantanes).toEqual([]);
+  });
+
+  test("une copie impossible à effacer n'est pas relue pour autant", async ({ page }) => {
+    await laisserUneCopie(page);
+    await page.addInitScript(() => {
+      /** @type {any} */ (globalThis).IDBObjectStore.prototype.clear = () => {
+        throw new Error("effacement refusé");
+      };
+    });
+    await servirCoquilleReelle(page.context(), { reponse: { headers: PRIVEE } });
+    await page.reload();
+    await attendreApplication(page);
+    await expect(journal(page)).toContainText("instantané local non effacé (effacement refusé)");
+    await expect(journal(page)).not.toContainText("instantané local trouvé");
+  });
+
+  test("témoin : une panne d'hébergeur public ne coûte pas sa copie au visiteur", async ({
+    page,
+  }) => {
+    await laisserUneCopie(page);
+    // Les pages d'erreur des CDN se disent volontiers « private, no-store ».
+    await servirCoquilleReelle(page.context(), { reponse: { status: 503, headers: PRIVEE } });
+    await page.reload();
+    await expect(journal(page)).toContainText(introuvable);
+    await servirCoquilleReelle(page.context(), { reponse: { headers: PAGES } });
     await page.reload();
     await expect(journal(page)).toContainText("instantané local trouvé");
   });
