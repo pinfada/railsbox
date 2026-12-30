@@ -1,14 +1,74 @@
 # How railsbox works
 
-The execution model, the path of a request, artifact caching and the repository map. For the CODE map, see [architecture.md](architecture.md).
+railsbox runs a whole Rails application — the server, the database, the cache —
+**inside the visitor's browser**. There is no Rails server anywhere: the page
+downloads a small simulated Linux computer, already switched on, with the
+application running in it. Everything the visitor does stays in their browser.
+
+This page explains the principle first, assuming nothing. The detail comes
+afterwards, under [Going further](#going-further). For the CODE map, see
+[architecture.md](architecture.md).
 
 *Back to the [README](../README.en.md).*
 
 ---
 
-## The model
+## What happens when you open a sandbox
 
-The idea behind railsbox is an **economic inversion**: a full-stack application —
+1. **The landing page loads.** It is a plain static page served by GitHub
+   Pages, called the *shell*. It checks that the browser is suitable and
+   installs a *Service Worker*, a script that can intercept the page's
+   requests. The page may reload itself once or twice at this point: that is
+   normal.
+2. **It downloads the simulated computer.** Three things: a Linux disk shared
+   by all sandboxes (the *base*), a disk holding the application, and a
+   *snapshot*, a picture of the memory of a machine that has already booted. A
+   returning visitor finds them in their browser cache.
+3. **The computer resumes where the picture was taken.** The
+   [v86](https://github.com/copy/v86) emulator runs this PC in the tab. Thanks
+   to the snapshot, Linux, the database and the Rails server (Puma) are already
+   running: a full boot, much longer, is avoided. Expect 20 to 25 s for the
+   reference demo.
+4. **The application appears.** The shell opens it in a frame, under the
+   `/app/` address.
+5. **Every click makes a round trip inside the tab.** The Service Worker
+   intercepts the request. Images, stylesheets and scripts are served directly
+   as ordinary files. The rest is passed to the simulated computer over a
+   virtual serial cable, the *bridge*; Rails answers, and the response comes
+   back the same way.
+
+In short:
+
+```
+click in the application
+   → Service Worker (in the browser)
+   → serial bridge
+   → simulated Linux: Rails + database
+   → response, the same way back
+```
+
+Who pays for what: the build runs in the maintainer's GitHub Actions, the files
+are served by their GitHub Pages, and the computing is done by the visitor's
+machine.
+
+## Words to know
+
+| Word | What it means |
+| --- | --- |
+| **Sandbox** | an application published with railsbox, ready to be tried by URL |
+| **Shell** | the static page that starts the simulated computer and displays the application |
+| **VM**, **v86** | the simulated computer (a 32-bit PC, "i386") and the emulator that runs it in the tab |
+| **Base**, **rootfs** | the shared Linux disk, with Ruby and system tools, common to sandboxes |
+| **Application disk** | the second disk, specific to one application: its code, its gems, its starting data |
+| **Snapshot** | the picture of the memory of an already-booted VM, to avoid a cold boot |
+| **Service Worker** | the browser script that intercepts the page's requests and routes them |
+| **Serial bridge** | the virtual cable between the browser and the VM; the messages on it are `@RIB1` frames |
+| **Artifacts** | the published files: disks, snapshot, kernel |
+| **Part-file** | a piece of a disk, split so it can be downloaded on demand |
+
+## Why this model
+
+The idea behind railsbox: a full-stack application —
 server, database, cache — stops being a *service you operate* and becomes a *file
 you distribute*. Once built, running it costs nobody anything: **each visitor
 brings their own server** — their CPU, their memory, their tab. The build runs in
@@ -23,32 +83,37 @@ Two consequences that define the project:
   granularity is the browser, not the tab: two tabs of the same browser share
   one sandbox, of which a single instance runs at a time.
 - **The defensible value is the recipe, not the engine.** v86 is open source and
-  anyone can reuse it. What compounds is the buildpack — the twenty-two
-  iterations, the i386 traps, the auto-detection, the base image library — the
+  anyone can reuse it. What compounds is the build chain — the i386 traps already solved, the auto-detection, the base image library — the
   path from a GitHub URL to a sandbox that boots.
 
 railsbox is validated against a real production application —
-[jiyufit](https://github.com/pinfada) (Rails 7.2.3, Ruby 3.3.10, PostgreSQL 15,
+jiyufit (Rails 7.2.3, Ruby 3.3.10, PostgreSQL 15,
 Redis, Sidekiq, Devise, Stripe, 70 initializers) — which renders its pages,
 follows its links and handles its POSTs, and against a `rails new` demo
 application (sqlite3 + importmap) built, published and booted automatically.
 
 Architecture decisions and their measured limits are recorded in
-[`docs/decisions/`](docs/decisions/) (in French).
+[`docs/decisions/`](decisions/) (in French).
 
 ## The repositories
 
 | Repository | Role |
 | --- | --- |
-| **railsbox** (this one) | the buildpack, the shell, the workflows |
+| **railsbox** (this one) | the build chain, the shell, the workflows |
 | [**railsbox-assets**](https://github.com/pinfada/railsbox-assets) | static hosting of the base rootfs images, versioned and immutable |
 | [**railsbox-demo**](https://github.com/pinfada/railsbox-demo) | the demo application and its published sandbox |
 
 **One origin per demo**: every sandbox lives on its own repository's domain, so
 isolation between demos is the browser's, not a promise of ours (see
-[ADR 0004](docs/decisions/0004-topologie-de-distribution.md)).
+[ADR 0004](decisions/0004-topologie-de-distribution.md)).
 
-## Flow diagram
+---
+
+## Going further
+
+What follows is for anyone who wants to understand or change the mechanics.
+
+### The full diagram
 
 ```
 ┌─────────────────────────── BROWSER ───────────────────────────────┐
@@ -97,7 +162,7 @@ the **shell's** space — `index.html`, `main.js`, `sw-proxy.js`, `disks/` — a
 on a project Pages, everything else the repository publishes. A proxied fallback
 would have the proxy claim a namespace it does not own, would send the session
 cookie on requests unrelated to the application, and would multiply round trips
-over the **narrow pipe** — on requests that are precisely 404s. It would not even
+over the **serial bridge**, which is slow — on requests that are precisely 404s. It would not even
 work: those files are requested while the shell loads, **before** the VM has
 booted; the fallback would answer 503 instead of 404. A slower hole, not a
 plugged one.
@@ -107,14 +172,14 @@ resources from `disks/appstatic/`. For a listed active document such as
 `/icon.svg`, it applies the `/app/` checks and requests the file from the VM.
 The shell keeps priority over its own files, including `main.js`.
 
-## Artifact caching
+### Artifact caching
 
 GitHub Pages caps its responses at `Cache-Control: max-age=600` and is not
 configurable. Yet our artifacts are **immutable by construction**: a published
 base is never rewritten
-([ADR 0004](docs/decisions/0004-topologie-de-distribution.md)), and a part-file is
+([ADR 0004](decisions/0004-topologie-de-distribution.md)), and a part-file is
 a frozen slice of a frozen disk
-([ADR 0003](docs/decisions/0003-artefacts-en-fichiers-parties.md)). Left alone, a
+([ADR 0003](decisions/0003-artefacts-en-fichiers-parties.md)). Left alone, a
 visitor returning the next day would re-download the ~32 MB of the first load
 — and up to ~48 MB after browsing around — that they had already read.
 
@@ -125,8 +190,8 @@ cache in Cache Storage**, cache-first:
 | --- | --- |
 | What is cached | the disk and snapshot parts, kernel and initrd named in the v86 configuration when a direct response declares them public or serves them without credentials with a positive `max-age` |
 | What is not | a snapshot published as a single file (a sandbox built before the split), which the page caches in IndexedDB anyway; a disk read via `Range` requests, whose 206 responses Cache Storage rejects; any request carrying a `Range` header |
-| Cache name | derived from the whole configuration, `builtAt` included. A configuration change switches to a fresh cache and deletes the old one. The rule came from application disk URLs being **stable across builds**; since [ADR 0007](docs/decisions/0007-versionnement-des-artefacts-par-empreinte.md) they carry a content fingerprint, but it still protects sandboxes published before it. |
-| Headers | **none are added.** Requests to Pages must stay "simple" in the CORS sense, otherwise they trigger a preflight the host cannot honour ([ADR 0001](docs/decisions/0001-distribution-artefacts.md)). The request is replayed as is, the response returned as is. |
+| Cache name | derived from the whole configuration, `builtAt` included. A configuration change switches to a fresh cache and deletes the old one. The rule came from application disk URLs being **stable across builds**; since [ADR 0007](decisions/0007-versionnement-des-artefacts-par-empreinte.md) they carry a content fingerprint, but it still protects sandboxes published before it. |
+| Headers | **none are added.** Requests to Pages must stay "simple" in the CORS sense, otherwise they trigger a preflight the host cannot honour ([ADR 0001](decisions/0001-distribution-artefacts.md)). The request is replayed as is, the response returned as is. |
 | Quota | `StorageManager.estimate` before writing, with a 10% margin; a write failure is logged once and has no effect — **the request always completes**, cache or no cache. |
 
 The decision logic (which URLs, which cache name, which invalidation) is isolated
