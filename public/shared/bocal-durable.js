@@ -1,8 +1,7 @@
 // La copie DURABLE du bocal à cookies (IndexedDB), et son effacement.
 //
-// Partagé parce que deux parties l'effacent. Le Service Worker la tient. La
-// coquille l'efface aussi : dans une distribution privée, un worker d'une version
-// antérieure peut encore piloter la page, et il ne connaît pas cette consigne.
+// Partagé parce que deux parties y touchent : le Service Worker l'écrit et la
+// relit, la page l'efface dans une distribution privée (voir cookies-prives.js).
 
 const BASE = "railsbox-cookies";
 /** Magasin d'objets : un bocal par racine de publication. */

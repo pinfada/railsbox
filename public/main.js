@@ -4,6 +4,7 @@
 import { createEnvironmentRegistry } from "./shared/env-detector.js";
 import { createEnvironmentDrawer, interdireConservation } from "./env-drawer.js";
 import { ouvrirBocaux, retirerBocal } from "./shared/bocal-durable.js";
+import { creerCookiesPrives } from "./shared/cookies-prives.js";
 import { parseDocumentCookie, serializeCookies } from "./shared/cookie-jar.js";
 import {
   ROLE_PRINCIPAL,
@@ -44,10 +45,6 @@ const V86_CONFIG_URL = new URL("disks/v86-config.json", document.baseURI).href;
 // deux démonstrations publiées sur la même origine ne se bloquent pas.
 const SHELL_PATH = new URL("./", document.baseURI).pathname;
 // Seules adresses où l'objet VM est donné aux outils de développement.
-// Délai laissé au worker pour confirmer une visite privée avant de le mettre à
-// jour, puis avant de renoncer à démarrer.
-const DELAI_CONFIRMATION_MS = 1_000;
-const DELAI_MISE_A_JOUR_MS = 20_000;
 const HOTES_LOCAUX = ["localhost", "127.0.0.1", "[::1]"];
 // Deuxième chance après réparation : l'application vient d'être relancée
 // avec les nouvelles variables, elle doit rebooter (plusieurs minutes).
@@ -369,14 +366,19 @@ let election = null;
 // ou l'autre à la page — hors de toute pile d'appel.
 let vmInstance = null;
 let artifactConfig = null;
-// Distribution privée : le nom de cette visite, et le bocal à cookies du worker,
-// gardé ici en mémoire parce qu'il n'a plus de copie sur le poste. Null sinon.
-/** @type {{ visite: string, bocal: any[] | null } | null} */
-let visitePrivee = null;
-/** Rappelée quand le worker confirme qu'il tient compte de {@link visitePrivee}. */
-let visiteConfirmee = () => {};
-/** @type {Promise<void>} */
-const confirmationVisite = new Promise((resolve) => (visiteConfirmee = resolve));
+// Distribution privée : la page tient les cookies de l'application à la place du
+// worker, qui en garderait une copie sur le poste.
+const cookiesPrives = creerCookiesPrives({
+  racine: SHELL_PATH,
+  retirerCopie: async () => {
+    const db = await ouvrirBocaux();
+    return retirerBocal(db, SHELL_PATH).finally(() => db.close());
+  },
+  cookiesDuDocument: () => parseDocumentCookie(cookiesDeclares()),
+  journal: (ligne) => logLine(ligne),
+});
+// L'hébergeur refuse la sandbox : aucune VM ne viendra dans cette page.
+let sandboxRefusee = false;
 let cookiesNonDeclaresSignales = false;
 let cookiesHorsRacineSignales = false;
 const MAX_LOG_LINES = 800;
@@ -943,8 +945,12 @@ async function bootSelectedEngine() {
   // Avant le refus ci-dessous : une session expirée ou révoquée doit emporter
   // ce qu'une visite antérieure aurait laissé sur ce poste.
   if (interditInstantane(configResponse.status, configResponse.headers)) {
-    await Promise.all([neRienGarder([]), retirerCookiesDurables()]);
-    if (configResponse.ok) await workerAJour();
+    await neRienGarder({ enCours: false });
+    if (!configResponse.ok) {
+      // Le worker survit à cette page : sans pont, il garderait les cookies.
+      sandboxRefusee = true;
+      sendBridgePort(null);
+    }
   }
   if (!configResponse.ok) {
     throw new Error("v86-config.json introuvable — construisez d'abord la sandbox");
@@ -971,10 +977,9 @@ async function bootSelectedEngine() {
 function onWorkerMessage(event) {
   const donnees = donneesMessage(event);
   if (donnees?.type === "bridge-port-request" && vmInstance) sendBridgePort(vmInstance);
-  if (donnees?.type === "artifact-config-request") declarerAuWorker();
-  if (donnees?.type === "bocal-prive" && donnees.visite === visitePrivee?.visite) {
-    visitePrivee.bocal = donnees.cookies;
-    visiteConfirmee();
+  if (donnees?.type === "artifact-config-request") {
+    declareArtifacts(artifactConfig);
+    if (sandboxRefusee) sendBridgePort(null);
   }
   if (donnees?.type === "cookies-document-request") sendDocumentCookies(donnees.id);
   if (donnees?.type === "cookies-document-diagnostic") signalerCookiesHorsRacine();
@@ -1005,8 +1010,7 @@ async function traiterSessionExpiree() {
   logLine("Session expirée : lecture de disque retenue, VM suspendue — rien n'est perdu.");
   // Un hébergeur a pu servir la configuration sans rien annoncer. Ce refus, lui,
   // prouve que la distribution est privée.
-  void neRienGarder(null);
-  workerAJour().catch((error) => logLine(`[session] ${error.message}`));
+  void neRienGarder({ enCours: true });
   try {
     await vmInstance?.pause?.();
   } catch (error) {
@@ -1032,54 +1036,12 @@ async function traiterSessionExpiree() {
 /**
  * Distribution privée : rien de ce que le visiteur a saisi ou reçu ne doit
  * survivre à la session. Cette page le garde en mémoire, le poste non.
- * @param {any[] | null} bocal cookies à rendre au worker ; `null` : il a les bons
+ * @param {{ enCours: boolean }} visite voir shared/cookies-prives.js
  */
-async function neRienGarder(bocal) {
-  visitePrivee ??= { visite: `${Date.now()}-${Math.random()}`, bocal };
-  declarerAuWorker();
+async function neRienGarder(visite) {
   interdireConservation();
   inspector?.refresh();
-  await oublierInstantanes();
-}
-
-/**
- * Attend que le worker confirme la visite privée. Celui d'une version antérieure
- * ignore la consigne et continue d'écrire les cookies sur le poste : on le
- * remplace alors sans attendre que le navigateur y pense.
- *
- * Une lecture retenue le garde en vie, parfois dix minutes. Cette page retire donc
- * elle-même les cookies du poste, et les tient pour le worker qui le remplacera.
- * @returns {Promise<void>} rejetée si aucun worker ne confirme à temps
- */
-async function workerAJour() {
-  const delai = (ms) => new Promise((resolve) => setTimeout(resolve, ms, "delai"));
-  if ((await Promise.race([confirmationVisite, delai(DELAI_CONFIRMATION_MS)])) !== "delai") return;
-  const cookies = await retirerCookiesDurables();
-  if (visitePrivee && Array.isArray(cookies)) visitePrivee.bocal ??= cookies;
-  // Le nouveau worker n'a pas de canal : il n'en ouvre un que si on le lui demande.
-  // Écouté jusqu'au bout : il peut n'arriver qu'une fois la lecture libérée.
-  navigator.serviceWorker.addEventListener("controllerchange", demanderCanal);
-  const registration = await navigator.serviceWorker.getRegistration();
-  registration?.update().catch(() => {}); // injoignable : le délai ci-dessous tranche
-  if ((await Promise.race([confirmationVisite, delai(DELAI_MISE_A_JOUR_MS)])) !== "delai") return;
-  throw new Error(
-    "accès privé, et le Service Worker de cette page n'a pas confirmé qu'il ne garde rien : " +
-      "rechargez la page",
-  );
-}
-
-/**
- * Voir shared/bocal-durable.js : le worker le fait aussi, s'il est à jour.
- * @returns {Promise<unknown>} les cookies retirés, s'il y en avait
- */
-async function retirerCookiesDurables() {
-  try {
-    const db = await ouvrirBocaux();
-    return await retirerBocal(db, SHELL_PATH).finally(() => db.close());
-  } catch (error) {
-    logLine(`[session] cookies de l'application non effacés (${error.message})`);
-    return null;
-  }
+  await Promise.all([cookiesPrives.retenir(visite), oublierInstantanes()]);
 }
 
 /** Aucun instantané ne doit survivre à la session. */
@@ -1165,6 +1127,11 @@ function reprendreApresSession() {
  * @param {unknown} id identifiant de la demande, à renvoyer tel quel
  */
 function sendDocumentCookies(id) {
+  commander({ type: "cookies-document", id, cookie: cookiesDeclares() });
+}
+
+/** @returns {string} ceux de `document.cookie` que la sandbox a déclarés */
+function cookiesDeclares() {
   const cookies =
     window.location.pathname === SHELL_PATH ? parseDocumentCookie(document.cookie) : [];
   const declared = artifactConfig?.browserCookies;
@@ -1176,7 +1143,7 @@ function sendDocumentCookies(id) {
       "[proxy] Cookies JavaScript non déclarés ignorés. Si Rails en a besoin, déclarez leurs noms dans browser_cookies (railsbox.yml), puis reconstruisez la sandbox.",
     );
   }
-  commander({ type: "cookies-document", id, cookie: serializeCookies(allowed) });
+  return serializeCookies(allowed);
 }
 
 function signalerCookiesHorsRacine() {
@@ -1188,16 +1155,11 @@ function signalerCookiesHorsRacine() {
   );
 }
 
-/** @param {Record<string, any>} config */
+/** @param {Record<string, any> | null} config */
 function declareArtifacts(config) {
+  if (!config) return;
   artifactConfig = config;
-  declarerAuWorker();
-}
-
-/** Dit au worker ce qu'il sert, et si le poste a le droit d'en garder quelque chose. */
-function declarerAuWorker() {
-  if (!artifactConfig && !visitePrivee) return;
-  commander({ type: "artifact-config", config: artifactConfig, privee: visitePrivee });
+  commander({ type: "artifact-config", config });
 }
 
 function sendBridgePort(vm) {
@@ -1211,7 +1173,7 @@ function sendBridgePort(vm) {
     if (relais.port) relayToVm(vm, relais.port, donneesMessage(event));
   });
   relais.port = paire.port1;
-  commander({ type: "bridge-port" }, [paire.port2]);
+  if (commander({ type: "bridge-port" }, [paire.port2])) cookiesPrives.pontEnvoye();
 }
 
 // `Reflect.apply` ici pour la même raison que sur le canal de commande, et
@@ -1222,7 +1184,10 @@ async function relayToVm(vm, port, data) {
   if (data?.type !== "http-request") return;
   const { descriptor, body } = data;
   try {
-    const response = await vm.handleHttpRequest(descriptor, body);
+    const response = await cookiesPrives.relayer(descriptor, (requete) => {
+      if (!vm) throw new Error("aucune VM dans cette page");
+      return vm.handleHttpRequest(requete, body);
+    });
     const transfer = response.body ? [response.body] : [];
     APPLIQUER(POSTER_SUR_PORT, port, [
       { type: "http-response", id: descriptor.id, ...response },

@@ -144,8 +144,9 @@ dans cet ordre :
    que d'échouer en 503.
 3. `ensureCookiesRestored()` : le bocal est relu depuis IndexedDB
    (`railsbox-cookies`), une fois par vie du worker. Dans une distribution
-   privée, il n'est pas écrit là : la page hôte en garde la copie en mémoire et
-   la rend avec `artifact-config`, toujours reçu avant le pont.
+   privée, il reste vide : la page hôte retire les `Set-Cookie` des réponses
+   avant de les rendre au worker, et pose elle-même l'en-tête `Cookie`
+   (`shared/cookies-prives.js`).
 4. Construction du descripteur : méthode, `pathname + search` **préfixe de
    publication compris** (l'application est montée sur son chemin public
    complet, sans quoi Rails génère ses liens à la racine du domaine),

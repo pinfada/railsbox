@@ -627,108 +627,62 @@ test.describe("Une distribution privée ne garde ni les valeurs saisies ni les c
     });
   }
 
-  test.describe("sous le worker d'une version antérieure", () => {
-    /**
-     * Installe un worker qui ignore les visites privées, comme ceux d'avant.
-     * L'hébergeur, lui, sert déjà le nouveau.
-     * @param {import("@playwright/test").Page} page
-     */
-    async function installerAncienWorker(page) {
-      const adresse = "**/sw-proxy.js";
-      await page.context().route(adresse, async (route) => {
-        const reponse = await route.fetch();
-        const source = await reponse.text();
-        const ancienne = source.replace("adopterVisite(data.privee)", "undefined");
-        expect(ancienne).not.toBe(source);
-        await route.fulfill({ response: reponse, body: ancienne });
-      });
-      await page.goto("/?coquille=nue");
-      await page.evaluate(async () => {
-        const { serviceWorker } = /** @type {any} */ (globalThis).navigator;
-        await serviceWorker.register("/sw-proxy.js", { type: "module", updateViaCache: "none" });
-        await serviceWorker.ready;
-      });
-      await page.context().unroute(adresse);
-    }
-
-    test("il est remplacé avant de démarrer", async ({ page }) => {
-      await installerAncienWorker(page);
-      await visiter(page, PRIVEE);
-      expect(await garde(page)).toEqual(RIEN);
-      await arreterLeWorker(page);
-      expect(await cookieEnvoye(page)).toBe(COOKIE);
-      await revenir(page, PRIVEE);
-      expect(await cookieEnvoye(page)).toBeNull();
+  test("une réponse qui arrive APRÈS la perte n'écrit rien, et n'est pas oubliée", async ({
+    page,
+    context,
+  }) => {
+    await visiter(page, PAGES);
+    await page.evaluate(() => {
+      const vue = /** @type {any} */ (globalThis);
+      vue.__rotation = vue.fetch("/app/rotation");
     });
+    await page.waitForFunction(() => /** @type {any} */ (globalThis).__libererRotation);
+    await perdreLaSession(page);
+    await expect.poll(() => garde(page)).toEqual(RIEN);
 
-    test("faute de remplaçant, l'application ne démarre pas", async ({ page }) => {
-      // Le navigateur mettrait le worker à jour de lui-même : on lui cache plutôt
-      // que la visite est privée, ce qui revient à ne jamais la voir confirmée.
-      await page.addInitScript(() => {
-        const { prototype } = /** @type {any} */ (globalThis).MessagePort;
-        const envoyer = prototype.postMessage;
-        prototype.postMessage = function (message, transfert) {
-          if (message?.type === "artifact-config") delete message.privee;
-          envoyer.call(this, message, transfert);
-        };
-      });
-      await servirCoquilleReelle(page.context(), { reponse: { headers: PRIVEE } });
-      await page.goto("/");
-      await expect(journal(page)).toContainText("n'a pas confirmé", { timeout: 28_000 });
-      await expect(page.locator("#app-frame")).not.toHaveAttribute("src", /app/);
-      expect(await garde(page)).toEqual(RIEN);
+    await context.route("**/auth/etat", (route) => route.fulfill({ status: 200, body: "{}" }));
+    await context.route("**/disks/coquille-reelle-0-*", (route) => route.fulfill({ status: 404 }));
+    await expect(journal(page)).toContainText("Session rétablie");
+    await page.evaluate(async () => {
+      const vue = /** @type {any} */ (globalThis);
+      vue.__libererRotation();
+      await vue.__rotation;
     });
-
-    test("session perdue en cours de visite : il est remplacé, tout est effacé", async ({
-      page,
-    }) => {
-      await installerAncienWorker(page);
-      await visiter(page, PAGES);
-      await perdreLaSession(page);
-      await expect.poll(() => garde(page)).toEqual(RIEN);
-      expect(await cookieEnvoye(page)).toBe(COOKIE);
-    });
-
-    test("session perdue, et il ne peut pas être remplacé : tout est effacé quand même", async ({
-      page,
-      context,
-    }) => {
-      await installerAncienWorker(page);
-      // Une lecture en cours le garde en vie : le navigateur n'active pas l'autre.
-      const autre = await context.newPage();
-      await autre.goto("/?coquille=nue");
-      const lente = "disks/lente-0-4096.ext2.zst";
-      /** @type {import("@playwright/test").Route[]} */
-      const enAttente = [];
-      await context.route(`**/${lente}`, (route) => void enAttente.push(route));
-      await autre.evaluate((cible) => {
-        void fetch(cible).catch(() => {});
-      }, lente);
-      await expect.poll(() => enAttente.length).toBe(1);
-
-      await visiter(page, PAGES);
-      await perdreLaSession(page);
-      const remplacant = () =>
-        page.evaluate(async () => {
-          const { serviceWorker } = /** @type {any} */ (globalThis).navigator;
-          return (await serviceWorker.getRegistration()).waiting !== null;
-        });
-      await expect.poll(remplacant, "témoin : l'ancien pilote toujours").toBe(true);
-      await expect.poll(() => garde(page)).toEqual(RIEN);
-
-      // Session rouverte, lectures finies : le nouveau prend la main et reçoit la
-      // session Rails.
-      await context.route("**/disks/coquille-reelle-0-*", (route) =>
-        route.fulfill({ status: 404 }),
-      );
-      await context.route("**/auth/etat", (route) => route.fulfill({ status: 200, body: "{}" }));
-      await enAttente[0].fulfill({ status: 404 });
-      await expect(journal(page)).toContainText("Session rétablie");
-      await expect.poll(remplacant).toBe(false);
-      await expect.poll(() => cookieEnvoye(page)).toBe(COOKIE);
-      expect(await garde(page)).toEqual(RIEN);
-    });
+    expect(await garde(page)).toEqual(RIEN);
+    expect(await cookieEnvoye(page)).toBe(`${COOKIE}-renouvelee`);
+    expect(await garde(page)).toEqual(RIEN);
   });
+
+  // Le worker survit au rechargement avec ce qu'il a en mémoire. Un hébergeur qui
+  // n'annonce rien ne laisse à la page suivante aucune raison de s'en méfier.
+  for (const [cas, perdre] of /** @type {const} */ ([
+    ["perdue en cours de visite", perdreLaSession],
+    [
+      "refusée au chargement",
+      async (page) => {
+        await servirCoquilleReelle(page.context(), {
+          reponse: { status: 401, headers: refusDeSession().headers },
+        });
+        await page.reload();
+        await expect(journal(page)).toContainText(introuvable);
+      },
+    ],
+  ])) {
+    test(`session ${cas} : le worker resté en vie oublie aussi les cookies`, async ({ page }) => {
+      await visiter(page, PAGES);
+      // La page vide le worker en deux temps : attendre ses écritures, puis effacer.
+      let passages = 0;
+      page.on("response", (reponse) => {
+        if (reponse.url().includes("/app/.railsbox/")) passages += 1;
+      });
+      await perdre(page);
+      await expect.poll(() => passages).toBe(2);
+      await page.context().unroute("**/disks/coquille-reelle-0-4096.ext2.zst");
+      await revenir(page, PAGES);
+      expect(await cookieEnvoye(page)).toBeNull();
+      expect((await garde(page)).cookies).toBe(false);
+    });
+  }
 
   test("redevenue publique, elle n'enregistre pas les cookies d'avant", async ({ page }) => {
     await visiter(page, PRIVEE);

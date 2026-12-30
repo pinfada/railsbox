@@ -65,7 +65,7 @@ import {
   mergeBrowserCookies,
   parseDocumentCookie,
 } from "./shared/cookie-jar.js";
-import { MAGASIN_BOCAUX, ouvrirBocaux, retirerBocal } from "./shared/bocal-durable.js";
+import { MAGASIN_BOCAUX, ouvrirBocaux } from "./shared/bocal-durable.js";
 import { RESTAUREE, creerRetentionSession, estRefusDeSession } from "./shared/session-privee.js";
 
 // lib.webworker type `self` en WorkerGlobalScope générique : ce fichier est
@@ -156,9 +156,8 @@ const RETARD = Symbol("retard");
 // `document.cookie` reste vide ; le reste tient au filtre du document coquille
 // sur les messages et au refus des requêtes inter-origine (SECURITY.md).
 //
-// EXCEPTION : une distribution privée. Le bocal n'y touche jamais le disque, il
-// survivrait à la session. La page hôte en garde une copie en mémoire et nous la
-// rend quand le worker redémarre (voir adopterVisite).
+// Dans une distribution privée, la page hôte retient les cookies avant nous
+// (shared/cookies-prives.js) : ce bocal reste vide.
 const COOKIE_KEY = new URL(sw.registration.scope).pathname;
 
 /**
@@ -183,8 +182,6 @@ const COOKIE_KEY = new URL(sw.registration.scope).pathname;
  * @property {Set<string>} warned
  * @property {Promise<void> | null} cookiesRestored
  * @property {Promise<IDBDatabase> | null} cookieDb
- * @property {string | null} visitePrivee
- * @property {number} generationBocal
  * @property {boolean} expirationNonDite
  * @property {Set<string>} documentCookieNames
  * @property {ReturnType<typeof parseDocumentCookie>} documentCookies
@@ -231,12 +228,6 @@ const state = {
   // Service Worker, avant la première requête relayée.
   cookiesRestored: null,
   cookieDb: null, // connexion IndexedDB du bocal, ouverte à la demande
-  // Visite en cours d'une distribution privée, telle que la coquille la nomme ;
-  // null sur une sandbox publique.
-  visitePrivee: null,
-  // Change quand le bocal passe à une autre visite : une réponse demandée par la
-  // précédente n'y dépose plus rien.
-  generationBocal: 0,
   // Session expirée, mais aucune coquille n'a pu être prévenue.
   expirationNonDite: false,
   // Dernier `document.cookie` rapporté par la coquille, et demandes en vol
@@ -349,8 +340,7 @@ async function adopterCanalCoquille(event) {
   // pris : elle ne pouvait ni relâcher ce qu'elle avait mis de côté, ni
   // redemander. C'est ce qui manquait au passage de relais entre onglets.
   port.postMessage({ type: MESSAGE_CANAL_OK });
-  // Avant la configuration, que la coquille déclare alors pour privée. Sans ce
-  // rappel, un worker redémarré juste avant le refus ne prévenait personne.
+  // Sans ce rappel, un worker redémarré juste avant le refus ne prévenait personne.
   if (state.expirationNonDite && retentionSession.enCours()) {
     port.postMessage({ type: "session-expiree" });
   }
@@ -388,9 +378,7 @@ function traiterCommande(event) {
     // La promesse est RENDUE plutôt qu'oubliée : un `MessagePort` n'offre pas
     // de `waitUntil`, et le banc de test n'aurait sinon aucun moyen de savoir
     // quand la configuration a pris.
-    // L'ordre compte : la visite est connue avant le pont, que la coquille
-    // n'envoie qu'ensuite, donc avant toute lecture ou écriture du bocal.
-    return Promise.all([adopterVisite(data.privee), adoptArtifactConfig(data.config)]);
+    return adoptArtifactConfig(data.config);
   }
   if (data.type === "cookies-document") {
     deliverDocumentCookies(data);
@@ -1124,7 +1112,6 @@ async function withIsolationHeaders(request) {
 async function proxyToVm(request, url) {
   try {
     const bridgePort = await ensureBridgePort();
-    const generation = state.generationBocal;
     const withCookies = request.credentials !== "omit";
     if (withCookies) await ensureCookiesRestored();
     const method = sanitizeMethod(request.method);
@@ -1159,10 +1146,11 @@ async function proxyToVm(request, url) {
       // locale, consentement, js-cookie…). Il faut donc l'y ajouter, sans quoi
       // ces cookies-là n'atteindraient plus jamais le serveur.
       cookie: withCookies ? await cookieHeaderFor(url.pathname) : null,
+      // Pour la page, quand c'est elle qui tient les cookies.
+      avecCookies: withCookies,
     };
     const reply = await sendToBridge(bridgePort, descriptor, body);
-    const accepte = withCookies && generation === state.generationBocal;
-    const headers = await harvestCookies(reply.headers, url.pathname, accepte);
+    const headers = await harvestCookies(reply.headers, url.pathname, withCookies);
     return buildResponse(reply, headers);
   } catch (error) {
     return errorResponse(502, `Pont HTTP en erreur: ${messageErreur(error)}`);
@@ -1386,7 +1374,6 @@ function ensureCookiesRestored() {
 }
 
 async function restoreCookies() {
-  const generation = state.generationBocal;
   try {
     const db = await openCookieDb();
     const saved = await new Promise((resolve, reject) => {
@@ -1394,7 +1381,7 @@ async function restoreCookies() {
       request.onsuccess = () => resolve(request.result ?? null);
       request.onerror = () => reject(request.error);
     });
-    if (Array.isArray(saved) && generation === state.generationBocal) cookieJar.load(saved);
+    if (Array.isArray(saved)) cookieJar.load(saved);
   } catch (error) {
     warnOnce(
       "cookies-lecture",
@@ -1403,68 +1390,10 @@ async function restoreCookies() {
   }
 }
 
-/**
- * Accorde le bocal à la visite que la coquille déclare.
- *
- * Distribution privée : rien n'est lu ni écrit sur le poste, et la copie d'avant
- * est effacée. La coquille rend `bocal`, ce qu'elle tient en mémoire : vide au
- * démarrage, car rien ne dit que ce compte est celui d'avant ; le dernier état
- * reçu après un redémarrage du worker ; `null` quand la session se perd en cours
- * de visite, et que le bocal courant reste donc le bon.
- * @param {{ visite?: unknown, bocal?: unknown } | null | undefined} privee
- * @returns {Promise<void>}
- */
-async function adopterVisite(privee) {
-  if (typeof privee?.visite !== "string") {
-    if (state.visitePrivee === null) return;
-    // Redevenue publique : la visite privée ne passe pas dans le bocal durable.
-    state.visitePrivee = null;
-    state.cookiesRestored = null;
-    remplacerBocal([]);
-    return;
-  }
-  if (privee.visite !== state.visitePrivee) {
-    state.visitePrivee = privee.visite;
-    if (Array.isArray(privee.bocal)) {
-      state.cookiesRestored = Promise.resolve();
-      remplacerBocal(privee.bocal);
-    }
-  }
-  await ensureCookiesRestored();
-  confierBocal();
-  try {
-    await retirerBocal(await openCookieDb(), COOKIE_KEY);
-  } catch (error) {
-    warnOnce(
-      "cookies-effacement",
-      `bocal à cookies non effacé (${messageErreur(error)}) — il ne sera pas relu`,
-    );
-  }
-}
-
-/** @param {any[]} cookies */
-function remplacerBocal(cookies) {
-  state.generationBocal += 1;
-  cookieJar.load(cookies);
-}
-
-/** Confie le bocal d'une visite privée à la coquille, qui nous survit. */
-function confierBocal() {
-  demanderALaCoquille({
-    type: "bocal-prive",
-    visite: state.visitePrivee,
-    cookies: cookieJar.snapshot(),
-  });
-}
-
 /** @returns {Promise<void>} */
 async function persistCookies() {
-  if (state.visitePrivee !== null) return confierBocal();
   try {
     const db = await openCookieDb();
-    // Relu ICI, sans attente avant l'ouverture de la transaction : l'effacement
-    // passerait sinon avant cette écriture.
-    if (state.visitePrivee !== null) return confierBocal();
     await new Promise((resolve, reject) => {
       const transaction = db.transaction(MAGASIN_BOCAUX, "readwrite");
       transaction.objectStore(MAGASIN_BOCAUX).put(cookieJar.snapshot(), COOKIE_KEY);

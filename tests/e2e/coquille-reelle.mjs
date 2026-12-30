@@ -55,7 +55,13 @@ function emulateurFactice(variableRequise, cookiePose) {
       if (["BOD", "ENV", "RST"].includes(genre)) this.dire(`@RIB1 ACK ${id}`);
       if (genre === "FIN") this.repondre(id, this.requetes.get(id));
     }
-    repondre(id, { path, headers }) {
+    repondre(id, { path, headers }, liberee = false) {
+      // Une réponse que l'épreuve retient, et qui renouvelle la session.
+      const rotation = path === "/app/rotation";
+      if (rotation && !liberee) {
+        vue.__libererRotation = () => this.repondre(id, { path, headers }, true);
+        return;
+      }
       const cookie = Object.fromEntries(headers).cookie ?? null;
       vue.__cookiesRecus.push(cookie);
       if (variableRequise && !this.memoire.env[variableRequise]) {
@@ -63,7 +69,8 @@ function emulateurFactice(variableRequise, cookiePose) {
         this.dire(`@RIB1 ERR ${id} 7`);
         return;
       }
-      const pose = cookiePose && !cookie ? `set-cookie: ${cookiePose}\r\n` : "";
+      const session = rotation ? `${cookiePose}-renouvelee` : cookiePose;
+      const pose = cookiePose && (rotation || !cookie) ? `set-cookie: ${session}\r\n` : "";
       const reponse = `HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n${pose}\r\n<h1>Application ${path}</h1>`;
       this.dire(`@RIB1 RSB ${id} ${texte.ecrire.encode(reponse).length}`);
       this.dire(`@RIB1 DAT ${id} ${btoa(reponse)}`);

@@ -54,9 +54,9 @@ dans sa propre VM. En conséquence :
   dans l'origine, exactement comme le localStorage de l'inspecteur ci-dessus :
   il est donc lisible par tout script same-origin, y compris par un XSS dans
   l'application émulée. Voir « Cookies et protection CSRF » plus bas pour ce
-  que le dispositif protège réellement. Dans une distribution privée, le bocal
-  n'est jamais écrit sur le poste : la page ouverte en garde une copie en mémoire
-  et la rend au worker qui redémarre.
+  que le dispositif protège réellement. Dans une distribution privée, c'est
+  la page ouverte qui tient les cookies, en mémoire (`shared/cookies-prives.js`) :
+  ils n'atteignent ni le worker ni le poste, et disparaissent avec elle.
 - Chaque visiteur a **sa propre copie isolée** : personne ne peut lire ou
   polluer les données d'un autre visiteur. C'est une propriété du design.
 
@@ -82,7 +82,7 @@ dans sa propre VM. En conséquence :
 | Cookies de l'application | tenus par le Service Worker (`shared/cookie-jar.js`), jamais rendus au document : `document.cookie` reste vide et Rails retrouve sa session. Ce n'est PAS une mise hors de portée du script — voir ci-dessous |
 | Cache des artefacts | réservé aux réponses publiques et indépendantes de la session. Pour GitHub Pages qui annonce seulement `max-age`, le worker vérifie que les octets sont accessibles sans identifiants. Une mise à jour du format purge les anciennes entrées |
 | Instantanés de la VM (IndexedDB) → après la session, ou un autre compte | dans une distribution privée, aucun n'est écrit sur le poste ni relu : l'instantané publié reste en mémoire le temps de l'onglet. Une copie antérieure est effacée quand l'hébergeur sert la sandbox, ou la refuse parce que la session est expirée (401) ou révoquée (403). Un autre onglet encore ouvert ne peut pas la réécrire ensuite. La distribution se reconnaît à la réponse qui sert `v86-config.json` (`Cache-Control: private` ou `no-store`, `Vary: Cookie` ou `Authorization`), ou au premier refus de session. **Limites** : une copie d'avant reste sur le poste tant que personne n'y rouvre la sandbox, ou si l'hébergeur est injoignable ou en panne (elle n'est alors pas restaurée) ; ce qu'un visiteur a téléchargé pendant sa session, il a pu l'enregistrer |
-| Valeurs de l'inspecteur (`localStorage`) et bocal à cookies (IndexedDB) → après la session, ou un autre compte | même signal et mêmes moments que les instantanés ci-dessus : dans une distribution privée, ni l'un ni l'autre n'est écrit ni relu, et les copies antérieures sont effacées. Un worker d'une version antérieure est remplacé avant de démarrer ; à défaut, la sandbox ne démarre pas. **Limites** : celles des instantanés ; si la distribution ne se révèle privée qu'en cours de visite, un worker d'une version antérieure peut encore écrire des cookies jusqu'à son remplacement, qui les efface ; si le navigateur refuse l'effacement, la copie antérieure reste sur le poste, sans être relue ; et ce que l'application range elle-même dans le navigateur (`document.cookie`, son propre `localStorage`) n'est pas effacé |
+| Valeurs de l'inspecteur (`localStorage`) et bocal à cookies (IndexedDB) → après la session, ou un autre compte | même signal et mêmes moments que les instantanés ci-dessus : dans une distribution privée, ni l'un ni l'autre n'est écrit ni relu, et les copies antérieures sont effacées. Les cookies sont retenus par la page avant d'atteindre le worker, qui n'a donc rien à écrire, même dans une version antérieure. **Limites** : celles des instantanés ; un worker d'une version antérieure, redémarré juste avant un refus en cours de visite, ne prévient pas la page, et l'effacement attend le chargement suivant ; si le navigateur refuse l'effacement, la copie antérieure reste sur le poste, sans être relue ; et ce que l'application range elle-même dans le navigateur (`document.cookie`, son propre `localStorage`) n'est pas effacé |
 | Ressources statiques de l'application | l'extraction et le proxy acceptent une liste d'extensions. Les documents actifs passent par la VM sous `/app/`, avec sa politique de sécurité |
 
 ### Le canal privé : ce qui est garanti, ce qui ne l'est pas
