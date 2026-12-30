@@ -49,13 +49,18 @@ fi
 find "$DEST/assets" -mindepth 1 -maxdepth 1 -exec mv {} "$DEST"/ \;
 rmdir "$DEST/assets"
 
-# Fichiers statiques que l'application référence EN DUR à la racine (favicon,
-# manifeste PWA, 404.html…) : sans eux, 404 silencieux.
+# Même liste que STATIC_RESOURCE dans public/shared/proxy-logic.js.
+# Les documents actifs (HTML, SVG, XML…) restent servis par la VM.
+RESSOURCE='\.(avif|bmp|css|csv|eot|flac|gif|ico|jpe?g|js|json|map|mjs|mp[34]|og[gv]|otf|png|ttf|txt|wasm|wav|webm|webmanifest|webp|woff2?)$'
+find "$DEST" -regextype posix-extended ! -type d \( ! -type f -o ! -iregex ".*${RESSOURCE}" \) -delete
+
+# Ressources statiques que l'application référence EN DUR à la racine
+# (favicon, manifeste PWA…) : sans elles, 404 silencieux.
 #
 # On n'en tient PLUS de liste. Une allowlist en dur ne pouvait pas connaître
 # les chemins racine d'une application tierce, et tout ce qui n'y figurait pas
 # faisait un trou invisible. La source de vérité est l'image elle-même : on
-# relève chaque FICHIER à la racine du `public/` de l'application — un
+# relève chaque fichier à la racine du `public/` de l'application — un
 # ensemble petit et clos par construction, les sous-répertoires (assets/,
 # images/, dist/…) n'en font pas partie.
 #
@@ -85,21 +90,20 @@ LISTE="$(debugfs -R "ls -p ${RACINE}/public" "$IMAGE" 2>/dev/null \
   | sort -u | head -n "$MAX_ROOT_FILES" || true)"
 
 for file in $LISTE; do
+  printf '%s\n' "$file" | grep -Eiq "$RESSOURCE" || continue
   debugfs -R "dump ${RACINE}/public/$file $APPSTATIC/$file" "$IMAGE" 2>/dev/null || true
   [ -s "$APPSTATIC/$file" ] || rm -f "$APPSTATIC/$file"
 done
 
-# Inventaire de ce qui a RÉELLEMENT été extrait : c'est lui, et non une liste
-# figée dans le code, qui dit au Service Worker quels chemins racine servir
-# statiquement (voir rootStaticPath dans public/shared/proxy-logic.js). Son
-# absence n'est pas une panne : le worker retombe alors sur sa liste de repli.
+# Le worker sert les ressources extraites et relaie les documents actifs
+# listés vers la VM. L'inventaire ne publie que leurs noms.
 {
   printf '{\n  "files": [\n'
   premier=1
-  for chemin in "$APPSTATIC"/*; do
-    [ -f "$chemin" ] || continue
-    file="${chemin##*/}"
-    [ "$file" != "$INVENTAIRE" ] || continue
+  for file in $LISTE; do
+    if printf '%s\n' "$file" | grep -Eiq "$RESSOURCE"; then
+      [ -f "$APPSTATIC/$file" ] || continue
+    fi
     [ "$premier" -eq 1 ] || printf ',\n'
     premier=0
     printf '    "%s"' "$file"

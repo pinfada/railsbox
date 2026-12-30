@@ -59,6 +59,98 @@ test("T2 — un 401 nu ne passe PAS le test de mise en cache", async () => {
   }
 });
 
+test("un artefact privé déjà téléchargé repasse par le contrôle de session", async () => {
+  const worker = await banc([
+    reponseFactice({ status: 200, headers: { Vary: "Cookie", "Cache-Control": "private" } }),
+    reponseFactice({ status: 401 }),
+  ]);
+  try {
+    assert.equal((await worker.requeter(MORCEAU)).status, 200);
+    await worker.viderDifferes();
+    assert.equal((await worker.requeter(MORCEAU)).status, 401);
+    assert.equal(worker.requetesReseau.length, 2);
+    assert.deepEqual(worker.misEnCache, []);
+  } finally {
+    worker.fermer();
+  }
+});
+
+test("les anciennes URL d'extraction de documents actifs sont refusées", async () => {
+  const worker = await banc([]);
+  try {
+    for (const path of ["disks/appstatic/404.html", "disks/assets/vendor/icon.svg"]) {
+      assert.equal((await worker.requeter(`${SCOPE}${path}`)).status, 404);
+    }
+    assert.deepEqual(worker.requetesReseau, []);
+  } finally {
+    worker.fermer();
+  }
+});
+
+test("l'icône SVG nommée dans l'inventaire racine passe par la VM", async () => {
+  const worker = await banc([Response.json({ files: ["icon.svg"] })]);
+  const bridge = {
+    onmessage: /** @type {((event: any) => void) | null} */ (null),
+    postMessage({ descriptor }) {
+      assert.equal(descriptor.path, "/app/icon.svg?version=1");
+      this.onmessage?.({
+        data: {
+          type: "http-response",
+          id: descriptor.id,
+          status: 200,
+          headers: [["content-type", "image/svg+xml"]],
+          body: "<svg/>",
+        },
+      });
+    },
+  };
+  try {
+    await worker.commander({ type: "bridge-port" }, [bridge]);
+    const response = await worker.requeter(`${SCOPE}icon.svg?version=1`);
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), "<svg/>");
+  } finally {
+    worker.fermer();
+  }
+});
+
+for (const publicArtifact of [true, false]) {
+  test(`Pages : une réponse max-age est cachée seulement après un accès anonyme (${publicArtifact})`, async () => {
+    const scope = "https://compte.github.io/demo/";
+    const morceau = urlMorceau(scope);
+    const options = [];
+    const worker = await chargerWorker({
+      scope,
+      repondre: (_, init) => {
+        options.push(init);
+        return reponseFactice({
+          status: !publicArtifact && init?.credentials === "omit" ? 401 : 200,
+          headers: { "Cache-Control": "max-age=600", Vary: "Accept-Encoding" },
+        });
+      },
+    });
+    try {
+      worker.poserClients([{ url: `${scope}index.html`, id: "coquille-1" }]);
+      await worker.etablirCanal();
+      await worker.declarerConfig(configFactice(scope));
+      assert.equal((await worker.requeter(morceau)).status, 200);
+      await worker.viderDifferes();
+      assert.deepEqual(options[0], { credentials: "omit", cache: "no-store", redirect: "error" });
+      if (publicArtifact) {
+        assert.equal(worker.misEnCache.length, 1);
+        assert.equal((await worker.requeter(morceau)).status, 200);
+        assert.equal(options.length, 1);
+      } else {
+        assert.equal(worker.misEnCache.length, 0);
+        assert.equal(options.length, 2);
+        assert.equal(options[1], undefined);
+      }
+    } finally {
+      worker.fermer();
+    }
+  });
+}
+
 test("T2 — une REDIRECTION SUIVIE ne passe plus le test de mise en cache", async () => {
   // Le cas exact décrit par la note : `fetch` en `redirect:"follow"` suit la
   // 302 du bord, la réponse finale est un 200 `basic` porteur du HTML de la
@@ -91,10 +183,11 @@ test("T2 — une REDIRECTION SUIVIE ne passe plus le test de mise en cache", asy
   }
 });
 
-test("T2 — un 200 direct est mis en cache, un opaque ne l'est pas", async () => {
+test("T2 — un 200 public direct est mis en cache, un opaque ne l'est pas", async () => {
   // Les deux bornes du prédicat actuel, pour que la correction à venir ne les
   // déplace pas par mégarde.
-  const direct = await banc([reponseFactice({ status: 200 })]);
+  const headers = { "Cache-Control": "public, max-age=600" };
+  const direct = await banc([reponseFactice({ status: 200, headers })]);
   try {
     await direct.requeter(MORCEAU);
     await direct.viderDifferes();
@@ -103,7 +196,7 @@ test("T2 — un 200 direct est mis en cache, un opaque ne l'est pas", async () =
     direct.fermer();
   }
 
-  const opaque = await banc([reponseFactice({ status: 200, type: "opaque" })]);
+  const opaque = await banc([reponseFactice({ status: 200, type: "opaque", headers })]);
   try {
     await opaque.requeter(MORCEAU);
     await opaque.viderDifferes();
@@ -144,7 +237,7 @@ test("un refus de session ne rend RIEN à v86 et prévient la coquille", async (
   }
 });
 
-test("« session-restauree » rejoue la lecture, qui aboutit en 200 mis en cache", async () => {
+test("« session-restauree » rejoue la lecture sans mettre l'artefact privé en cache", async () => {
   // Le scénario complet du risque n°1, de bout en bout dans le worker réel.
   const worker = await banc([refus(), reponseFactice({ status: 200, body: "vrais octets" })]);
   try {
@@ -158,8 +251,7 @@ test("« session-restauree » rejoue la lecture, qui aboutit en 200 mis en cache
     assert.equal(worker.requetesReseau.length, 2, "la requête a été REJOUÉE, pas devinée");
 
     await worker.viderDifferes();
-    assert.equal(worker.misEnCache.length, 1, "seule la réponse valide est mise en cache");
-    assert.equal(worker.misEnCache[0].url, MORCEAU);
+    assert.equal(worker.misEnCache.length, 0, "la réponse privée reste hors du cache");
   } finally {
     worker.fermer();
   }

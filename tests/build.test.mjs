@@ -1,10 +1,12 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { readFileSync } from "node:fs";
 import { formatReport } from "../tools/detect/report.mjs";
+import { parseRailsboxYml } from "../tools/detect/manifest.mjs";
 import {
   DB_PREPARE_MIGRATE,
   DB_PREPARE_SCHEMA,
@@ -82,6 +84,27 @@ test("les scripts transmettent une liste BUNDLE_WITHOUT volontairement vide", ()
 });
 
 const createdDirs = [];
+
+test("build.sh conserve browser_cookies dans sa configuration JSON", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "railsbox-build-config-"));
+  createdDirs.push(directory);
+  const output = join(directory, "v86-config.json");
+  const script = readFileSync("tools/build-v86-image/build.sh", "utf8");
+  const writer = script.match(/^write_config\(\) \{\n[\s\S]*?\nJSON\n\}/m)?.[0];
+  assert.ok(writer);
+  const { manifest } = parseRailsboxYml("browser_cookies: [timezone, locale]");
+  const args = buildArgs({ manifest, specs: new Map(), hasSeeds: false, appName: "demo" });
+  execFileSync("bash", ["-c", `${writer}\nwrite_config "$1"`, "build-test", output], {
+    env: {
+      ...process.env,
+      BROWSER_COOKIES_JSON: args.BROWSER_COOKIES_JSON,
+      NAME: "demo",
+      DISK_SIZE_BYTES: "1024",
+      MEMORY_MB: "512",
+    },
+  });
+  assert.deepEqual(JSON.parse(readFileSync(output, "utf8")).browserCookies, ["timezone", "locale"]);
+});
 
 /**
  * Crée une application factice dans un dossier temporaire.

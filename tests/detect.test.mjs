@@ -708,6 +708,17 @@ test("sans lockfile, les gems directes restent visibles pour les blocages", asyn
 
 // --- railsbox.yml ------------------------------------------------------------
 
+test("browser_cookies déclare des noms exacts et ignore les entrées invalides", () => {
+  const { manifest, findings } = parseRailsboxYml(
+    'browser_cookies: [timezone, locale, timezone, "*", "token=value"]',
+  );
+  assert.deepEqual(mergeManifest({}, manifest).manifest.browserCookies, ["timezone", "locale"]);
+  assert.deepEqual(
+    findings.map(({ code }) => code),
+    ["invalid-browser-cookie-name", "invalid-browser-cookie-name"],
+  );
+});
+
 test("parseRailsboxYml lit les scalaires, les blocs imbriqués et les commentaires", () => {
   const yml = `# manifeste railsbox\nruby: "3.3.10"   # version imposée\ndatabase: postgresql\nseed:\n  command: bin/rails db:seed\n  auto_login: admin@example.com\nenv:\n  STRIPE_SECRET_KEY: "sk_test_123"\n  RAILS_ENV: production\n`;
 

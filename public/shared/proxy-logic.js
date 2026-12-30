@@ -34,6 +34,15 @@ export function appPrefix(basePath = "/") {
 // Servis en statique : ils ne traversent jamais le pont série.
 export const STATIC_ASSETS_ROOT = "/disks/assets/";
 
+/** Extensions publiables comme ressources. Même liste dans tools/extract-assets.sh. */
+const STATIC_RESOURCE =
+  /\.(?:avif|bmp|css|csv|eot|flac|gif|ico|jpe?g|js|json|map|mjs|mp[34]|og[gv]|otf|png|ttf|txt|wasm|wav|webm|webmanifest|webp|woff2?)$/i;
+
+/** @param {string} pathname */
+export function isStaticResource(pathname) {
+  return STATIC_RESOURCE.test(pathname);
+}
+
 /**
  * Traduit un chemin d'asset applicatif (/app/assets/…) vers son équivalent
  * statique extrait de l'image, ou null si le chemin n'est pas un asset
@@ -49,7 +58,7 @@ export function staticAssetPath(pathname, basePath = "/") {
   const prefix = `${base}/app/assets/`;
   if (!pathname.startsWith(prefix)) return null;
   const rest = pathname.slice(prefix.length);
-  if (rest === "" || rest.includes("..")) return null;
+  if (!isStaticResource(rest) || rest.includes("..")) return null;
   return `${base}${STATIC_ASSETS_ROOT}${rest}`;
 }
 
@@ -80,7 +89,6 @@ export const DEFAULT_ROOT_STATIC_FILES = Object.freeze([
   "android-chrome-512x512.png",
   "site.webmanifest",
   "manifest.json",
-  "browserconfig.xml",
   "robots.txt",
 ]);
 
@@ -140,7 +148,7 @@ export function rootStaticCandidate(pathname, basePath = "/") {
  */
 export function rootStaticPath(pathname, basePath = "/", knownFiles = DEFAULT_ROOT_STATIC_FILES) {
   const bare = rootStaticCandidate(pathname, basePath);
-  if (bare === null) return null;
+  if (bare === null || !isStaticResource(bare)) return null;
   const known = knownFiles instanceof Set ? knownFiles.has(bare) : [...knownFiles].includes(bare);
   return known ? `${normalizeBasePath(basePath)}${ROOT_STATIC_ROOT}${bare}` : null;
 }
@@ -320,9 +328,8 @@ export function appRequestRefusal(
  * d'abord été écrit à l'envers : « tout ce qui n'est pas sous /app est la
  * coquille ». Cette formulation donnait le privilège à n'importe quel document
  * same-origin ouvert ailleurs sur l'origine — et RailsBox en sert : les
- * fichiers racine extraits de l'image applicative (tools/extract-assets.sh)
- * sont rendus depuis /disks/appstatic/ sous leur nom nu, `404.html` compris,
- * sans la CSP applicative. Une page HTML TIERCE devenait ainsi une coquille.
+ * anciennes publications servaient des pages HTML extraites de l'image
+ * applicative sous leur nom nu. Une page HTML TIERCE devenait ainsi une coquille.
  * La coquille est un document que nous publions, à une adresse que nous
  * connaissons : on la nomme, et tout le reste est refusé par défaut.
  *
@@ -544,7 +551,7 @@ const APP_DOCUMENT_CSP = [
  * Prépare les en-têtes d'une réponse proxifiée : réécrit Location, pose les
  * en-têtes exigés par l'isolation cross-origin (sous COEP:require-corp, un
  * document imbriqué doit lui-même les porter, et ses sous-ressources un CORP
- * explicite) et applique la CSP applicative à TOUT document HTML.
+ * explicite) et applique la CSP applicative aux navigations et réponses HTML.
  *
  * La CSP est ajoutée, jamais substituée : une politique déjà posée par
  * l'application est conservée, et les deux s'appliquent alors CONJOINTEMENT
@@ -556,9 +563,10 @@ const APP_DOCUMENT_CSP = [
  * @param {Array<[string, string]> | undefined} rawHeaders
  * @param {{ origin: string, host: string }} self
  * @param {string} [basePath] racine de publication de la coquille
+ * @param {boolean} [navigation] la réponse va servir de document
  * @returns {Headers}
  */
-export function prepareProxyHeaders(rawHeaders, self, basePath = "/") {
+export function prepareProxyHeaders(rawHeaders, self, basePath = "/", navigation = false) {
   const headers = new Headers(rawHeaders ?? []);
   const location = headers.get("location");
   if (location) {
@@ -566,9 +574,9 @@ export function prepareProxyHeaders(rawHeaders, self, basePath = "/") {
   }
   headers.set("Cross-Origin-Embedder-Policy", "require-corp");
   headers.set("Cross-Origin-Resource-Policy", "same-origin");
-  relaxFramingHeaders(headers);
-  const isHtml = (headers.get("content-type") ?? "").includes("text/html");
-  if (isHtml) {
+  const isHtml = (headers.get("content-type") ?? "").toLowerCase().includes("text/html");
+  if (navigation || isHtml) {
+    relaxFramingHeaders(headers);
     headers.append("Content-Security-Policy", APP_DOCUMENT_CSP);
   }
   return headers;
@@ -620,14 +628,20 @@ function relaxFramingHeaders(headers) {
  * @returns {string | null} politique réécrite, ou null si elle devient vide
  */
 export function relaxFrameAncestors(politique) {
-  const directives = String(politique)
-    .split(";")
-    .map((directive) => directive.trim())
-    .filter((directive) => directive !== "")
-    .map((directive) =>
-      /^frame-ancestors(\s|$)/i.test(directive) ? "frame-ancestors 'self'" : directive,
-    );
-  return directives.length === 0 ? null : directives.join("; ");
+  const politiques = String(politique)
+    .split(",")
+    .map((regles) =>
+      regles
+        .split(";")
+        .map((directive) => directive.trim())
+        .filter(Boolean)
+        .map((directive) =>
+          /^frame-ancestors(\s|$)/i.test(directive) ? "frame-ancestors 'self'" : directive,
+        )
+        .join("; "),
+    )
+    .filter(Boolean);
+  return politiques.length === 0 ? null : politiques.join(", ");
 }
 
 /**

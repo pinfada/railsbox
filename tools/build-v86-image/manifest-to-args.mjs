@@ -678,6 +678,7 @@ export function buildArgs({
     // Les clés de credentials de l'application sont retirées du contexte, le
     // disque étant public. Seul le mainteneur qui NOMME la sienne la publie.
     PUBLISH_CREDENTIALS_KEY: manifest.envAssumePublic?.includes(DEROGATION_CLES) ? "1" : "0",
+    BROWSER_COOKIES_JSON: JSON.stringify(manifest.browserCookies ?? []),
     EXTRA_PACKAGES: paquets.all.join(" "),
     // Surcouche système (ADR 0006) : ce que la base épinglée ne fournit PAS.
     // Installé au build du disque applicatif, relocalisé sur celui-ci, et

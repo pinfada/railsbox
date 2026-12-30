@@ -65,11 +65,9 @@ function parseArgs(argv) {
 
 /**
  * Lit la fiche écrite par build-app-disk.sh à côté du disque applicatif. Elle
- * porte le seul renseignement que la capture ne peut pas deviner : la base de
- * données de l'application. Absente (disque fabriqué à la main), on retombe sur
- * sqlite3 — le défaut historique.
+ * porte les réglages issus du build. Une fiche absente garde les valeurs par défaut.
  * @param {string} path chemin de la fiche `<nom>-app.json`
- * @returns {Promise<{database?: string}>} fiche analysée, objet vide si absente
+ * @returns {Promise<{database?: string, browserCookies?: string[]}>} fiche analysée, objet vide si absente
  */
 async function readDiskCard(path) {
   if (!existsSync(path)) return {};
@@ -238,6 +236,7 @@ async function main() {
         : `/disks/${stateName}${options.stateSuffix}`,
       { appDiskSha256 },
     );
+    if (card.browserCookies?.length) configScellee.browserCookies = card.browserCookies;
     await writeFile(configPath, `${JSON.stringify(configScellee, null, 2)}\n`);
     log(`${configName} référence désormais le delta pré-calculé`);
 

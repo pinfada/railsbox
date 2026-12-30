@@ -46,15 +46,16 @@ const SESSION = "_demo_session";
  * Installe le Service Worker depuis une page de sa portée, puis recharge pour
  * qu'il prenne le contrôle — sans passer par main.js, donc sans booter de VM.
  * @param {import("@playwright/test").Page} page
+ * @param {string} [path]
  */
-async function installerWorker(page) {
-  await page.goto(HOST_PATH);
+async function installerWorker(page, path = HOST_PATH) {
+  await page.goto(path);
   await page.evaluate(async () => {
     const nav = /** @type {any} */ (globalThis).navigator;
     await nav.serviceWorker.register("/sw-proxy.js", { type: "module" });
     await nav.serviceWorker.ready;
   });
-  await page.goto(HOST_PATH);
+  await page.goto(path);
   await page.waitForFunction(
     () => Boolean(/** @type {any} */ (globalThis).navigator.serviceWorker.controller),
     undefined,
@@ -180,9 +181,15 @@ async function installerPontFactice(page) {
       fenetre.__coquille.commander({ type: "bridge-port" }, [canal.port2]);
     };
 
+    const declarerCookies = () =>
+      fenetre.__coquille.commander({
+        type: "artifact-config",
+        config: { browserCookies: ["timezone", "consentement", "sans_chemin", session] },
+      });
     // Les demandes du worker arrivent sur le CANAL PRIVÉ, plus sur le canal
     // public : c'est ce qui les met hors de portée d'un script injecté.
     fenetre.__coquille.surMessage((donnees) => {
+      if (donnees?.type === "artifact-config-request") declarerCookies();
       if (donnees?.type === "bridge-port-request") fenetre.__poserPont();
       // Même relais que main.js : un Service Worker n'a pas de DOM, donc pas de
       // `document.cookie`. Sans cette réponse, les cookies que l'application
@@ -196,6 +203,7 @@ async function installerPontFactice(page) {
         });
       }
     });
+    declarerCookies();
     fenetre.__poserPont();
   });
 }
@@ -241,6 +249,21 @@ function demandesCoquille(page) {
   return page.evaluate(() => /** @type {any} */ (globalThis).__cookiesDemandes ?? 0);
 }
 
+test("un cookie déclaré mais limité à index.html reste dans la coquille", async ({ page }) => {
+  await installerWorker(page, `/index.html${HOST_PATH.slice(1)}`);
+  await installerCanalCoquille(page);
+  await installerPontFactice(page);
+  const cookies = await page.evaluate(() => {
+    const { document } = /** @type {any} */ (globalThis);
+    document.cookie = "timezone=Europe/Paris; Path=/index.html";
+    return document.cookie;
+  });
+  expect(cookies).toContain("timezone=Europe/Paris");
+  expect((await requete(page, "/app/posts/1")).statut).toBe(200);
+  expect((await requetesGuest(page)).at(-1).cookie).toBe("");
+  expect(await demandesCoquille(page)).toBe(0);
+});
+
 test.describe("Bocal à cookies du proxy", () => {
   test.describe.configure({ mode: "serial" });
 
@@ -285,6 +308,14 @@ test.describe("Bocal à cookies du proxy", () => {
     );
   });
 
+  test("credentials omit écarte les Cookie et les Set-Cookie", async () => {
+    expect((await requete(page, "/app/posts/new")).statut).toBe(200);
+    await requete(page, "/app/deconnexion", { credentials: "omit" });
+    expect((await requetesGuest(page)).at(-1).cookie).toBe("");
+    await requete(page, "/app/posts/1");
+    expect((await requetesGuest(page)).at(-1).cookie).toContain(`${SESSION}=graine-csrf`);
+  });
+
   // --- MEDIUM-6 : les cookies que l'application pose en JavaScript ----------
   //
   // Ces trois épreuves tournent sur les TROIS moteurs, sans skip. C'est le
@@ -307,6 +338,7 @@ test.describe("Bocal à cookies du proxy", () => {
     await page.evaluate((session) => {
       const document = /** @type {any} */ (globalThis).document;
       document.cookie = "timezone=Europe/Paris; path=/";
+      document.cookie = "shell_preference=private; path=/";
       // Tentative d'usurpation : le bocal tient déjà ce nom (et c'est un
       // HttpOnly). Il ne doit être ni doublé, ni remplacé.
       document.cookie = `${session}=usurpe; path=/`;
@@ -320,6 +352,10 @@ test.describe("Bocal à cookies du proxy", () => {
     expect(derniere.cookie, "le bocal reste autoritaire sur les noms qu'il tient").toBe(
       `${SESSION}=graine-csrf; railsbox_auto_login=1; timezone=Europe/Paris`,
     );
+    await page.evaluate(() => {
+      const { document } = /** @type {any} */ (globalThis);
+      document.cookie = "shell_preference=; path=/; max-age=0";
+    });
     expect(await demandesCoquille(page), "la coquille a bien été interrogée").toBeGreaterThan(0);
   });
 

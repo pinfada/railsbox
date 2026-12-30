@@ -214,6 +214,7 @@ write_config() {
   "memoryMb": $MEMORY_MB,
   "mountPath": "$MOUNT_PATH",
   "database": "$DATABASE",
+  "browserCookies": ${BROWSER_COOKIES_JSON:-[]},
   "builtAt": "$BUILT_AT"
 }
 JSON

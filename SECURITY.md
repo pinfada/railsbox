@@ -71,6 +71,8 @@ dans sa propre VM. En conséquence :
 | Serveur de dev | anti-traversée de répertoire (`resolveSafePath`, testée) |
 | Redirections | réécrites sous `/app` uniquement si same-origin ; les externes ne sont pas suivies par le proxy |
 | Cookies de l'application | tenus par le Service Worker (`shared/cookie-jar.js`), jamais rendus au document : `document.cookie` reste vide et Rails retrouve sa session. Ce n'est PAS une mise hors de portée du script — voir ci-dessous |
+| Cache des artefacts | réservé aux réponses publiques et indépendantes de la session. Pour GitHub Pages qui annonce seulement `max-age`, le worker vérifie que les octets sont accessibles sans identifiants. Une mise à jour du format purge les anciennes entrées |
+| Ressources statiques de l'application | l'extraction et le proxy acceptent une liste d'extensions. Les documents actifs passent par la VM sous `/app/`, avec sa politique de sécurité |
 
 ### Cookies et protection CSRF
 
@@ -147,6 +149,13 @@ figuré ici et qui étaient fausses.
   et n'est donc pas récupéré — c'était déjà la portée exacte du Cookie Store
   API. Les trois moteurs se comportent ici à l'identique
   (`tests/e2e/cookies-proxy.e2e.spec.mjs`).
+
+  Le relais est activé pour les noms explicitement déclarés sous
+  `browser_cookies` dans `railsbox.yml`. Par exemple,
+  `browser_cookies: [timezone, locale]` autorise ces deux noms lorsque
+  la coquille est ouverte à la racine de publication (`/depot/`). Une requête
+  `/app/` avec `credentials: "omit"` exclut tous les cookies dans les deux
+  sens, y compris ceux du bocal Rails.
 
 ### La règle de refus, et pourquoi elle ne repose pas sur les en-têtes
 

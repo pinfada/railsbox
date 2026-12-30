@@ -3,6 +3,7 @@
 
 import { createEnvironmentRegistry } from "./shared/env-detector.js";
 import { createEnvironmentDrawer } from "./env-drawer.js";
+import { parseDocumentCookie, serializeCookies } from "./shared/cookie-jar.js";
 import {
   ROLE_PRINCIPAL,
   creerElection,
@@ -357,6 +358,8 @@ let election = null;
 // ou l'autre à la page — hors de toute pile d'appel.
 let vmInstance = null;
 let artifactConfig = null;
+let cookiesNonDeclaresSignales = false;
+let cookiesHorsRacineSignales = false;
 const MAX_LOG_LINES = 800;
 const BADGE_IDS = ["sw", "coi", "vm", "http"];
 
@@ -608,6 +611,7 @@ async function start() {
   // fabriquée est le premier renseignement à donner. Le journal étant replié
   // par défaut sur une sandbox publiée, le visiteur ne la voit pas.
   logLine(`railsbox ${VERSION_RAILSBOX}`);
+  signalerCookiesHorsRacine();
   etape("serviceWorker");
   logLine("Enregistrement du Service Worker proxy…");
   // updateViaCache: "none" — le défaut (« imports ») contourne le cache HTTP
@@ -940,6 +944,7 @@ function onWorkerMessage(event) {
   if (donnees?.type === "bridge-port-request" && vmInstance) sendBridgePort(vmInstance);
   if (donnees?.type === "artifact-config-request") declareArtifacts(artifactConfig);
   if (donnees?.type === "cookies-document-request") sendDocumentCookies(donnees.id);
+  if (donnees?.type === "cookies-document-diagnostic") signalerCookiesHorsRacine();
   if (donnees?.type === "session-expiree") traiterSessionExpiree();
 }
 
@@ -1062,7 +1067,27 @@ function reprendreApresSession() {
  * @param {unknown} id identifiant de la demande, à renvoyer tel quel
  */
 function sendDocumentCookies(id) {
-  commander({ type: "cookies-document", id, cookie: document.cookie });
+  const cookies =
+    window.location.pathname === SHELL_PATH ? parseDocumentCookie(document.cookie) : [];
+  const declared = artifactConfig?.browserCookies;
+  const names = new Set(Array.isArray(declared) ? declared : []);
+  const allowed = cookies.filter(({ name }) => names.has(name));
+  if (!cookiesNonDeclaresSignales && allowed.length < cookies.length) {
+    cookiesNonDeclaresSignales = true;
+    logLine(
+      "[proxy] Cookies JavaScript non déclarés ignorés. Si Rails en a besoin, déclarez leurs noms dans browser_cookies (railsbox.yml), puis reconstruisez la sandbox.",
+    );
+  }
+  commander({ type: "cookies-document", id, cookie: serializeCookies(allowed) });
+}
+
+function signalerCookiesHorsRacine() {
+  if (cookiesHorsRacineSignales || window.location.pathname === SHELL_PATH || !document.cookie)
+    return;
+  cookiesHorsRacineSignales = true;
+  logLine(
+    `[proxy] Cookies JavaScript ignorés à cette adresse. Pour activer leur relais, ouvrez la racine de publication (${SHELL_PATH}).`,
+  );
 }
 
 /** @param {Record<string, any> | null} config */

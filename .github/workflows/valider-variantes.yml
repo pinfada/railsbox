@@ -96,6 +96,9 @@ jobs:
       fail-fast: false
       matrix:
         variante:
+          - nom: demo
+            preparation: ""
+            integration: tests/integration/vm-split.it.mjs
           - nom: demo-tailwind
             preparation: preparer-demo-tailwind.sh
             integration: tests/integration/vm-tailwind.it.mjs
@@ -112,6 +115,7 @@ jobs:
       VB_NOM: ${{ matrix.variante.nom }}
       VB_PREPARATION: ${{ matrix.variante.preparation }}
       VB_INTEGRATION: ${{ matrix.variante.integration }}
+      RAILSBOX_TEST_BROWSER_COOKIE: ${{ matrix.variante.nom == 'demo-tailwind' && 'timezone' || '' }}
       # Sur déclenchement planifié, les entrées sont vides : le défaut est
       # redonné ici, sans quoi la recette hebdomadaire viserait une base « ».
       VB_BASE: ${{ inputs.base || '3.3-r2' }}
@@ -158,7 +162,17 @@ jobs:
           # pipefail : sans lui, le `tee` ci-dessous avalerait un refus de
           # l'analyse, et l'échec ne tomberait qu'à la construction du disque.
           set -euo pipefail
-          app="$(bash "tools/demo-app/${VB_PREPARATION}")"
+          if [ -n "$VB_PREPARATION" ]; then
+            app="$(bash "tools/demo-app/${VB_PREPARATION}")"
+          else
+            app="$(mktemp -d)"
+            cp -a tools/demo-app/demo/. "$app/"
+          fi
+          cp tests/fixtures/railsbox_ci_sessions_controller.rb "$app/app/controllers/"
+          sed -i '/^Rails.application.routes.draw do$/a\  resource :railsbox_ci_session, only: [:new, :create, :show]' "$app/config/routes.rb"
+          if [ -n "$RAILSBOX_TEST_BROWSER_COOKIE" ]; then
+            printf '\nbrowser_cookies: [%s]\n' "$RAILSBOX_TEST_BROWSER_COOKIE" >> "$app/railsbox.yml"
+          fi
           echo "VB_APP=$app" >> "$GITHUB_ENV"
           node tools/detect/cli.mjs "$app" | tee plan.txt
           {
@@ -198,6 +212,18 @@ jobs:
           # présence de la configuration, qui EST leur condition d'exécution.
           test -f "public/disks/${VB_NOM}-split-config.json"
           node --test "$VB_INTEGRATION"
+
+      - name: Connexion Rails via le proxy dans Chromium
+        env:
+          RAILSBOX_TEST_RAILS_LOGIN: "1"
+        run: |
+          set -eu
+          cp "public/disks/${VB_NOM}-split-config.json" public/disks/v86-config.json
+          sudo sh tools/extract-assets.sh "public/disks/${VB_NOM}-app.ext2" public/disks/assets ""
+          sudo apt-get update -o Acquire::http::Pipeline-Depth=0
+          npx playwright install-deps chromium
+          npx playwright install chromium
+          npx playwright test tests/e2e/vm-boot.e2e.spec.mjs --grep 'charge l.application|ouvre une session Rails'
 
       # Sans cela, un échec ne laisse qu'un journal : la configuration et la
       # fiche du disque disent en trois lignes quelle base, quelle image et
