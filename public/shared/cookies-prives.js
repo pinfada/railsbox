@@ -11,7 +11,13 @@
 // l'en-tête `Cookie` des requêtes. Aucun worker n'a plus rien à écrire, quelle
 // que soit sa version, et ce bocal meurt avec la page.
 
-import { createCookieJar, extractSetCookie, mergeBrowserCookies } from "./cookie-jar.js";
+import {
+  createCookieJar,
+  extractSetCookie,
+  mergeBrowserCookies,
+  pathMatches,
+  parseDocumentCookie,
+} from "./cookie-jar.js";
 
 // Juste après un rechargement, le worker peut encore viser le pont de la page
 // d'avant : la requête s'y perd, on la refait.
@@ -20,6 +26,8 @@ const DELAI_ESSAI_MS = 2_000;
 
 /**
  * @typedef {{ path: string, cookie?: string | null, avecCookies?: boolean }} Requete
+ *   `avecCookies` manque sous un worker d'une version antérieure. On les joint alors :
+ *   se tromper dans l'autre sens déconnecterait le visiteur de son application.
  * @typedef {{ status: number, headers: Array<[string, string]>, body: ArrayBuffer | null }} Reponse
  */
 
@@ -42,8 +50,9 @@ export function creerCookiesPrives({ racine, retirerCopie, cookiesDuDocument, jo
   // Ce que le worker peut encore tenir en mémoire, sous forme d'effacements.
   /** @type {Set<string>} */
   const effacements = new Set();
-  // Requêtes de la page au worker, que la VM ne voit pas : chemin -> `Set-Cookie`.
-  /** @type {Map<string, string[]>} */
+  // Requêtes de la page au worker, que la VM ne voit pas. Gardées : un essai
+  // abandonné peut arriver bien après.
+  /** @type {Map<string, { setCookies: string[], cookie?: string | null }>} */
   const messages = new Map();
 
   /** @returns {Promise<any[] | null>} la copie retirée du poste, s'il y en avait une */
@@ -64,11 +73,14 @@ export function creerCookiesPrives({ racine, retirerCopie, cookiesDuDocument, jo
    * Fait passer une réponse de la page par le worker. Quand elle revient, il a
    * fini de traiter toutes celles d'avant.
    * @param {string[]} setCookies
-   * @returns {Promise<void>}
+   * @returns {Promise<string | null | undefined>} l'en-tête `Cookie` qu'il y a joint ;
+   *   `undefined` s'il n'a pas répondu
    */
   async function passerParLeWorker(setCookies) {
     const chemin = `${prefixe}${crypto.randomUUID()}`;
-    messages.set(chemin, setCookies);
+    /** @type {{ setCookies: string[], cookie?: string | null }} */
+    const message = { setCookies };
+    messages.set(chemin, message);
     for (let essai = 0; essai < ESSAIS; essai += 1) {
       const signal = AbortSignal.timeout(DELAI_ESSAI_MS);
       const passee = await fetch(chemin, { cache: "no-store", signal }).then(
@@ -77,7 +89,36 @@ export function creerCookiesPrives({ racine, retirerCopie, cookiesDuDocument, jo
       );
       if (passee) break;
     }
-    messages.delete(chemin);
+    return message.cookie;
+  }
+
+  /**
+   * Les cookies du worker, au complet. Sa copie sur le poste a leurs chemins et
+   * leurs échéances, mais elle manque ou retarde si le navigateur a refusé de
+   * l'écrire : l'en-tête qu'il vient d'envoyer fait foi.
+   * @param {any[]} copie
+   * @param {string | null | undefined} entete
+   * @returns {any[]}
+   */
+  function completer(copie, entete) {
+    /** @param {any} cookie */
+    const joint = ({ path }) => pathMatches(path, prefixe);
+    const connus = new Set(copie.filter(joint).map(({ name }) => name));
+    // Le worker joint aussi à son en-tête les cookies du document : pas les siens.
+    const duDocument = new Set(cookiesDuDocument().map(({ name }) => name));
+    const tenus = parseDocumentCookie(entete).filter(
+      ({ name }) => connus.has(name) || !duDocument.has(name),
+    );
+    // Un worker tout juste redémarré n'a encore rien relu : la copie seule compte.
+    if (tenus.length === 0) return copie;
+    const complets = copie.filter((cookie) => !joint(cookie));
+    for (const { name, value } of tenus) {
+      const memeNom = copie.filter((cookie) => joint(cookie) && cookie.name === name);
+      const ecrit = memeNom.find((cookie) => cookie.value === value) ?? memeNom[0];
+      complets.push({ path: "/", expiresAt: null, ...ecrit, name, value });
+      if (!ecrit) effacements.add(`${name}=; Path=/; Max-Age=0`);
+    }
+    return complets;
   }
 
   /**
@@ -89,7 +130,8 @@ export function creerCookiesPrives({ racine, retirerCopie, cookiesDuDocument, jo
     file = file.then(async () => {
       const avant = await retirerDuPoste();
       await passerParLeWorker([]);
-      reprendre((await retirerDuPoste()) ?? avant ?? []);
+      const entete = await passerParLeWorker([]);
+      reprendre(completer((await retirerDuPoste()) ?? avant ?? [], entete));
       if (effacements.size > 0) await passerParLeWorker([...effacements]);
     });
   }
@@ -139,9 +181,14 @@ export function creerCookiesPrives({ racine, retirerCopie, cookiesDuDocument, jo
      * @returns {Promise<Reponse>} ce que le worker peut voir
      */
     async relayer(requete, servir) {
-      if (requete.path.startsWith(prefixe)) {
-        const setCookies = messages.get(requete.path) ?? [];
-        return { status: 204, headers: setCookies.map((v) => ["set-cookie", v]), body: null };
+      const message = messages.get(requete.path);
+      if (message) {
+        message.cookie = requete.cookie ?? null;
+        return {
+          status: 204,
+          headers: message.setCookies.map((v) => ["set-cookie", v]),
+          body: null,
+        };
       }
       if (!actif) {
         const reponse = await servir(requete);

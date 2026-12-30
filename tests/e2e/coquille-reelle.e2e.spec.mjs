@@ -653,6 +653,30 @@ test.describe("Une distribution privée ne garde ni les valeurs saisies ni les c
     expect(await garde(page)).toEqual(RIEN);
   });
 
+  test("session perdue alors que le poste refusait d'écrire : elle continue", async ({
+    page,
+    context,
+  }) => {
+    await servirCoquilleReelle(context, { cookiePose: COOKIE, reponse: { headers: PAGES } });
+    await page.goto("/");
+    // Avant le premier cookie : le worker ne l'aura jamais qu'en mémoire.
+    const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
+    await worker.evaluate(() => {
+      const { prototype } = /** @type {any} */ (globalThis).IDBObjectStore;
+      const ecrire = prototype.put;
+      prototype.put = function (...args) {
+        if (this.name === "jars") throw new Error("panne simulée");
+        return ecrire.apply(this, args);
+      };
+    });
+    await attendreApplication(page);
+    await cookieEnvoye(page);
+    expect(await cookieEnvoye(page), "témoin").toBe(COOKIE);
+    expect((await garde(page)).cookies, "témoin").toBe(false);
+    await perdreLaSession(page);
+    expect(await cookieEnvoye(page)).toBe(COOKIE);
+  });
+
   // Le worker survit au rechargement avec ce qu'il a en mémoire. Un hébergeur qui
   // n'annonce rien ne laisse à la page suivante aucune raison de s'en méfier.
   for (const [cas, perdre] of /** @type {const} */ ([
@@ -670,13 +694,13 @@ test.describe("Une distribution privée ne garde ni les valeurs saisies ni les c
   ])) {
     test(`session ${cas} : le worker resté en vie oublie aussi les cookies`, async ({ page }) => {
       await visiter(page, PAGES);
-      // La page vide le worker en deux temps : attendre ses écritures, puis effacer.
+      // Attendre ses écritures, lire ce qu'il tient, puis le lui faire oublier.
       let passages = 0;
       page.on("response", (reponse) => {
         if (reponse.url().includes("/app/.railsbox/")) passages += 1;
       });
       await perdre(page);
-      await expect.poll(() => passages).toBe(2);
+      await expect.poll(() => passages).toBe(3);
       await page.context().unroute("**/disks/coquille-reelle-0-4096.ext2.zst");
       await revenir(page, PAGES);
       expect(await cookieEnvoye(page)).toBeNull();
