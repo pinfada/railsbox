@@ -87,6 +87,70 @@ test("les anciennes URL d'extraction de documents actifs sont refusées", async 
   }
 });
 
+test("l'icône SVG nommée dans l'inventaire racine passe par la VM", async () => {
+  const worker = await banc([Response.json({ files: ["icon.svg"] })]);
+  const bridge = {
+    onmessage: /** @type {((event: any) => void) | null} */ (null),
+    postMessage({ descriptor }) {
+      assert.equal(descriptor.path, "/app/icon.svg?version=1");
+      this.onmessage?.({
+        data: {
+          type: "http-response",
+          id: descriptor.id,
+          status: 200,
+          headers: [["content-type", "image/svg+xml"]],
+          body: "<svg/>",
+        },
+      });
+    },
+  };
+  try {
+    await worker.commander({ type: "bridge-port" }, [bridge]);
+    const response = await worker.requeter(`${SCOPE}icon.svg?version=1`);
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), "<svg/>");
+  } finally {
+    worker.fermer();
+  }
+});
+
+for (const publicArtifact of [true, false]) {
+  test(`Pages : une réponse max-age est cachée seulement après un accès anonyme (${publicArtifact})`, async () => {
+    const scope = "https://compte.github.io/demo/";
+    const morceau = urlMorceau(scope);
+    const options = [];
+    const worker = await chargerWorker({
+      scope,
+      repondre: (_, init) => {
+        options.push(init);
+        return reponseFactice({
+          status: !publicArtifact && init?.credentials === "omit" ? 401 : 200,
+          headers: { "Cache-Control": "max-age=600", Vary: "Accept-Encoding" },
+        });
+      },
+    });
+    try {
+      worker.poserClients([{ url: `${scope}index.html`, id: "coquille-1" }]);
+      await worker.etablirCanal();
+      await worker.declarerConfig(configFactice(scope));
+      assert.equal((await worker.requeter(morceau)).status, 200);
+      await worker.viderDifferes();
+      assert.deepEqual(options[0], { credentials: "omit", cache: "no-store", redirect: "error" });
+      if (publicArtifact) {
+        assert.equal(worker.misEnCache.length, 1);
+        assert.equal((await worker.requeter(morceau)).status, 200);
+        assert.equal(options.length, 1);
+      } else {
+        assert.equal(worker.misEnCache.length, 0);
+        assert.equal(options.length, 2);
+        assert.equal(options[1], undefined);
+      }
+    } finally {
+      worker.fermer();
+    }
+  });
+}
+
 test("T2 — une REDIRECTION SUIVIE ne passe plus le test de mise en cache", async () => {
   // Le cas exact décrit par la note : `fetch` en `redirect:"follow"` suit la
   // 302 du bord, la réponse finale est un 200 `basic` porteur du HTML de la

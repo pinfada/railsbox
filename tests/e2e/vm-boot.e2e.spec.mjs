@@ -24,6 +24,8 @@ const MIN_DOCUMENT_LENGTH = 500;
 const MISSING_ASSET_TIMEOUT_MS = 30_000;
 
 const skipReason = vmDisksSkipReason();
+const testRailsLogin = process.env.RAILSBOX_TEST_RAILS_LOGIN === "1";
+if (testRailsLogin && skipReason) throw new Error(skipReason);
 
 /**
  * Dernières lignes du journal de boot : sans elles, un échec de démarrage se
@@ -150,6 +152,44 @@ test.describe("VM v86 : application Rails servie via le pont série", () => {
 
     const url = appFrame.url();
     expect(url, "l'iframe doit rester sous le préfixe /app").toContain("/app/");
+  });
+
+  test("ouvre une session Rails via le proxy et vérifie le relais de cookies", async () => {
+    test.skip(!testRailsLogin, "le contrôleur de test n'est installé que dans le panel CI");
+    test.setTimeout(NAVIGATION_TIMEOUT_MS);
+    const config = await page.evaluate(async () => {
+      const { fetch } = /** @type {any} */ (globalThis);
+      return (await fetch("/disks/v86-config.json")).json();
+    });
+    const declaredCookie = process.env.RAILSBOX_TEST_BROWSER_COOKIE;
+    expect(config.browserCookies ?? []).toEqual(declaredCookie ? [declaredCookie] : []);
+    const sessionUrl = new URL("/app/railsbox_ci_session", page.url()).href;
+    expect((await appFrame.goto(sessionUrl))?.status()).toBe(401);
+    await appFrame.goto(`${sessionUrl}/new`);
+    await appFrame.getByLabel("Mot de passe de test").fill("railsbox-fixture");
+    await appFrame.getByRole("button", { name: "Connexion de test" }).click();
+    await expect(appFrame.getByText("Session Rails confirmée")).toBeVisible({
+      timeout: FRAME_TIMEOUT_MS,
+    });
+    await appFrame.evaluate(() => {
+      const { document } = /** @type {any} */ (globalThis);
+      document.cookie = "timezone=Europe/Paris; Path=/";
+      document.cookie = "coquille_test=filtrer; Path=/";
+    });
+    expect((await appFrame.goto(sessionUrl))?.status()).toBe(200);
+    await expect(
+      appFrame.getByText(`Timezone : ${declaredCookie ? "Europe/Paris" : "absent"}`),
+    ).toBeVisible();
+    await expect(page.locator("#boot-log")).toContainText(
+      "Cookies JavaScript non déclarés ignorés",
+    );
+    const icon = await page.evaluate(async () => {
+      const { fetch } = /** @type {any} */ (globalThis);
+      const response = await fetch("/icon.svg");
+      return { status: response.status, type: response.headers.get("content-type") };
+    });
+    expect(icon.status).toBe(200);
+    expect(icon.type).toContain("image/svg+xml");
   });
 
   test("navigue vers un autre écran de l'application", async () => {

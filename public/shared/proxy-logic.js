@@ -133,7 +133,7 @@ export function rootStaticCandidate(pathname, basePath = "/") {
   } else {
     return null; // hors du site : ce chemin ne nous appartient pas
   }
-  if (!ROOT_FILE_NAME.test(bare) || !isStaticResource(bare)) return null;
+  if (!ROOT_FILE_NAME.test(bare)) return null;
   if (bare === "." || bare === ".." || SHELL_OWNED_FILES.includes(bare)) return null;
   return bare;
 }
@@ -148,7 +148,7 @@ export function rootStaticCandidate(pathname, basePath = "/") {
  */
 export function rootStaticPath(pathname, basePath = "/", knownFiles = DEFAULT_ROOT_STATIC_FILES) {
   const bare = rootStaticCandidate(pathname, basePath);
-  if (bare === null) return null;
+  if (bare === null || !isStaticResource(bare)) return null;
   const known = knownFiles instanceof Set ? knownFiles.has(bare) : [...knownFiles].includes(bare);
   return known ? `${normalizeBasePath(basePath)}${ROOT_STATIC_ROOT}${bare}` : null;
 }
@@ -170,7 +170,7 @@ export function parseRootStaticIndex(data) {
   const names = [];
   for (const entry of files) {
     if (typeof entry !== "string") continue;
-    if (!ROOT_FILE_NAME.test(entry) || !isStaticResource(entry)) continue;
+    if (!ROOT_FILE_NAME.test(entry)) continue;
     if (SHELL_OWNED_FILES.includes(entry) || names.includes(entry)) continue;
     names.push(entry);
   }

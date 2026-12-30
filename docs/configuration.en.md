@@ -25,6 +25,7 @@ seed:
   auto_login: "demo@example.com" # the visitor arrives signed in
 env:
   APP_HOST: "http://localhost:8080" # variables your initializers require
+browser_cookies: [timezone, locale] # JavaScript cookie names Rails needs
 assets:
   scripts: ["build", "build:css"] # npm build scripts to trigger
   output: ["public/dist"] # produced directories to ship into the sandbox
@@ -32,13 +33,19 @@ system_packages: [libmagickwand-dev] # Debian packages your gems require
 exclude: [doc, db/fixtures] # paths NOT to ship into the sandbox
 ```
 
-Nine keys are recognised — `ruby`, `database`, `database_prepare`, `seed`,
-`env`, `assets`, `system_packages`, `exclude`, `env_assume_public` — and inside
+Ten keys are recognised — `ruby`, `database`, `database_prepare`, `seed`,
+`env`, `assets`, `system_packages`, `exclude`, `env_assume_public`, `browser_cookies` — and inside
 the `assets:` block two keys are read, `scripts` and `output` (anything else
 there is ignored with a warning); anything else raises a diagnostic. `database`
 accepts `postgresql` or `sqlite3`, `database_prepare` accepts `schema` (default)
 or `migrate`. `env:` values are treated as
 **inert data**, never evaluated at build time (see [`SECURITY.md`](SECURITY.md)).
+
+**JavaScript cookie migration.** If Rails reads a cookie set by JavaScript, add
+its exact name to `browser_cookies`, then rebuild and republish the sandbox.
+The boot log flags visible cookies that were omitted. Open the sandbox at its
+publication root (`/repo/`) so the proxy can verify the cookie path. Rails
+session cookies sent through `Set-Cookie` use the proxy’s cookie jar.
 
 They are also **published**: the `env:` block is written as is to the application
 disk, which every visitor's browser downloads. The build is therefore refused

@@ -149,7 +149,7 @@ export const REMEDIES = Object.freeze({
     "les dépendances front avec npm, et lui seul rend la construction reproductible.",
   "unknown-manifest-key":
     "Retirez la clé de railsbox.yml : seules ruby, database, database_prepare, seed, " +
-    "env, assets, system_packages, exclude et env_assume_public sont reconnues.",
+    "env, assets, system_packages, exclude, env_assume_public et browser_cookies sont reconnues.",
   "service-externe-au-demarrage":
     "Rendez le service configurable pour pouvoir le neutraliser dans la sandbox : lisez-le dans " +
     'une variable (config.active_storage.service = ENV.fetch("ACTIVE_STORAGE_SERVICE", ' +

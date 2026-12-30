@@ -60,7 +60,7 @@ find "$DEST" -regextype posix-extended ! -type d \( ! -type f -o ! -iregex ".*${
 # On n'en tient PLUS de liste. Une allowlist en dur ne pouvait pas connaître
 # les chemins racine d'une application tierce, et tout ce qui n'y figurait pas
 # faisait un trou invisible. La source de vérité est l'image elle-même : on
-# relève chaque ressource publiable à la racine du `public/` de l'application — un
+# relève chaque fichier à la racine du `public/` de l'application — un
 # ensemble petit et clos par construction, les sous-répertoires (assets/,
 # images/, dist/…) n'en font pas partie.
 #
@@ -86,26 +86,24 @@ COQUILLE="^(index\.html|main\.js|sw-proxy\.js|badge\.svg|env-drawer\.(js|css)|ty
 LISTE="$(debugfs -R "ls -p ${RACINE}/public" "$IMAGE" 2>/dev/null \
   | awk -F/ '$3 ~ /^100/ { print $6 }' \
   | grep -E '^[A-Za-z0-9][A-Za-z0-9._-]*\.[A-Za-z0-9]+$' \
-  | grep -Ei "$RESSOURCE" \
   | grep -Ev "$COQUILLE" \
   | sort -u | head -n "$MAX_ROOT_FILES" || true)"
 
 for file in $LISTE; do
+  printf '%s\n' "$file" | grep -Eiq "$RESSOURCE" || continue
   debugfs -R "dump ${RACINE}/public/$file $APPSTATIC/$file" "$IMAGE" 2>/dev/null || true
   [ -s "$APPSTATIC/$file" ] || rm -f "$APPSTATIC/$file"
 done
 
-# Inventaire de ce qui a RÉELLEMENT été extrait : c'est lui, et non une liste
-# figée dans le code, qui dit au Service Worker quels chemins racine servir
-# statiquement (voir rootStaticPath dans public/shared/proxy-logic.js). Son
-# absence n'est pas une panne : le worker retombe alors sur sa liste de repli.
+# Le worker sert les ressources extraites et relaie les documents actifs
+# listés vers la VM. L'inventaire ne publie que leurs noms.
 {
   printf '{\n  "files": [\n'
   premier=1
-  for chemin in "$APPSTATIC"/*; do
-    [ -f "$chemin" ] || continue
-    file="${chemin##*/}"
-    [ "$file" != "$INVENTAIRE" ] || continue
+  for file in $LISTE; do
+    if printf '%s\n' "$file" | grep -Eiq "$RESSOURCE"; then
+      [ -f "$APPSTATIC/$file" ] || continue
+    fi
     [ "$premier" -eq 1 ] || printf ',\n'
     premier=0
     printf '    "%s"' "$file"

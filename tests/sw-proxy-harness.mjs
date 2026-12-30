@@ -50,7 +50,7 @@ export function reponseFactice({
 
 /**
  * Charge une instance neuve du Service Worker.
- * @param {{ scope?: string, repondre: (request: Request) => any, minuteriesAccelerees?: boolean }} options
+ * @param {{ scope?: string, repondre: (request: Request, init?: RequestInit) => any, minuteriesAccelerees?: boolean }} options
  *   `repondre` est le `fetch` truqué : il reçoit la requête réelle du worker.
  *   `minuteriesAccelerees` comprime les délais du worker, qui se comptent en
  *   dizaines de secondes : une épreuve qui les subirait ne serait pas jouable.
@@ -153,9 +153,9 @@ export async function chargerWorker({
     keys: async () => [],
     delete: async () => true,
   });
-  poser("fetch", async (request) => {
+  poser("fetch", async (request, init) => {
     requetesReseau.push(request);
-    return repondre(request);
+    return repondre(request, init);
   });
   poser("indexedDB", {
     open: () => {

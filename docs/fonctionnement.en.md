@@ -102,12 +102,10 @@ work: those files are requested while the shell loads, **before** the VM has
 booted; the fallback would answer 503 instead of 404. A slower hole, not a
 plugged one.
 
-The retained resolution therefore routes nothing to the VM: it only redirects a
-same-origin GET to another static path on the same origin, under
-`disks/appstatic/`, after a **shape** check (a single segment, an extension, no
-character that could build another path). And the names the shell serves itself
-are excluded in code, whatever the inventory says: an application shipping a
-`public/main.js` cannot take the place of the loader that drives the VM.
+The worker validates the name and checks the inventory. It serves approved
+resources from `disks/appstatic/`. For a listed active document such as
+`/icon.svg`, it applies the `/app/` checks and requests the file from the VM.
+The shell keeps priority over its own files, including `main.js`.
 
 ## Artifact caching
 
@@ -125,7 +123,7 @@ cache in Cache Storage**, cache-first:
 
 | Point | Choice |
 | --- | --- |
-| What is cached | the disk and snapshot parts, kernel and initrd named in the v86 configuration when the response explicitly declares `Cache-Control: public` and varies only by compression |
+| What is cached | the disk and snapshot parts, kernel and initrd named in the v86 configuration when a direct response declares them public or serves them without credentials with a positive `max-age` |
 | What is not | a snapshot published as a single file (a sandbox built before the split), which the page caches in IndexedDB anyway; a disk read via `Range` requests, whose 206 responses Cache Storage rejects; any request carrying a `Range` header |
 | Cache name | derived from the whole configuration, `builtAt` included. A configuration change switches to a fresh cache and deletes the old one. The rule came from application disk URLs being **stable across builds**; since [ADR 0007](docs/decisions/0007-versionnement-des-artefacts-par-empreinte.md) they carry a content fingerprint, but it still protects sandboxes published before it. |
 | Headers | **none are added.** Requests to Pages must stay "simple" in the CORS sense, otherwise they trigger a preflight the host cannot honour ([ADR 0001](docs/decisions/0001-distribution-artefacts.md)). The request is replayed as is, the response returned as is. |

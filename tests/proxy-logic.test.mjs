@@ -510,7 +510,7 @@ test("parseRootStaticIndex revalide l'inventaire produit à partir d'une image t
   const noms = parseRootStaticIndex(data);
 
   // Assert
-  assert.deepEqual(noms, ["agrimer.json", "robots.txt"]);
+  assert.deepEqual(noms, ["agrimer.json", "404.html", "robots.txt"]);
 });
 
 test("parseRootStaticIndex tolère un inventaire absent ou informe", () => {

@@ -40,6 +40,8 @@ jobs:
         run: npm run typecheck
       - name: Tests unitaires
         run: npm test
+      - name: Extraction des ressources sur images ext2
+        run: node --test tests/integration/extract-assets.it.mjs
 
   e2e:
     runs-on: ubuntu-latest

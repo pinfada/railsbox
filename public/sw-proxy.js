@@ -55,6 +55,7 @@ import {
   isCacheableRequestShape,
   looksLikeImmutableArtifact,
   obsoleteCacheNames,
+  sonderArtefactAnonyme,
   staleFormatCacheNames,
 } from "./shared/artifact-cache.js";
 import {
@@ -682,7 +683,22 @@ async function serveArtifact(event) {
     // ignoreVary : GitHub Pages peut varier sur Accept-Encoding, ce qui ferait
     // manquer une entrée pourtant valide — le contenu, lui, est immuable.
     const hit = await bucket.cache.match(request.url, { ignoreVary: true }).catch(() => null);
-    if (hit && estArtefactCacheable(hit)) return hit;
+    // Ce cache ne contient que des réponses déclarées publiques ou obtenues
+    // anonymement. Le changement de format l'isole des anciennes entrées.
+    if (hit && estArtefactCacheable(hit, true)) return hit;
+  }
+  const url = new URL(request.url);
+  const anonyme = url.origin !== sw.location.origin;
+  // Pages annonce max-age sans public. Sur le même hôte, vérifions l'accès
+  // anonyme avant de stocker les octets. L'origine seule n'accorde aucun droit.
+  const sonderPages = bucket && !anonyme && url.hostname.endsWith(".github.io");
+  if (sonderPages) {
+    const publicResponse = await sonderArtefactAnonyme(request).catch(() => null);
+    if (publicResponse && estArtefactCacheable(publicResponse, true)) {
+      event.waitUntil(storeArtifact(bucket.cache, request.url, publicResponse.clone()));
+      return publicResponse;
+    }
+    if (publicResponse) await discardBody(publicResponse);
   }
   const premiere = await fetch(request);
   // « Suspendre, pas échouer » : rendre un 401 à v86 gèlerait la lecture pour
@@ -693,7 +709,7 @@ async function serveArtifact(event) {
   if (estRefusDeSession(premiere.status, premiere.headers)) {
     return rejouerApresSession(request, premiere);
   }
-  if (bucket && estArtefactCacheable(premiere)) {
+  if (bucket && !sonderPages && estArtefactCacheable(premiere, anonyme)) {
     event.waitUntil(storeArtifact(bucket.cache, request.url, premiere.clone()));
   }
   return premiere;
@@ -854,17 +870,7 @@ sw.addEventListener("fetch", (event) => {
   const inApp =
     sameOrigin && (url.pathname === APP_PREFIX || url.pathname.startsWith(`${APP_PREFIX}/`));
   if (inApp) {
-    const refusal = appRequestRefusal(
-      {
-        method: request.method,
-        mode: request.mode,
-        destination: request.destination,
-        origin: request.headers.get("origin"),
-        referrer: request.referrer,
-        secFetchSite: request.headers.get("sec-fetch-site"),
-      },
-      sw.location.origin,
-    );
+    const refusal = refuserRequeteApplication(request);
     if (refusal !== null) {
       event.respondWith(errorResponse(403, refusal));
       return;
@@ -919,6 +925,21 @@ sw.addEventListener("fetch", (event) => {
   }
 });
 
+/** @param {Request} request */
+function refuserRequeteApplication(request) {
+  return appRequestRefusal(
+    {
+      method: request.method,
+      mode: request.mode,
+      destination: request.destination,
+      origin: request.headers.get("origin"),
+      referrer: request.referrer,
+      secFetchSite: request.headers.get("sec-fetch-site"),
+    },
+    sw.location.origin,
+  );
+}
+
 /**
  * Inventaire des fichiers racine réellement extraits de l'image
  * (`/disks/appstatic/index.json`, écrit par tools/extract-assets.sh).
@@ -955,12 +976,18 @@ function rootStaticIndex() {
  */
 async function serveRootStatic(request, url) {
   const bare = rootStaticCandidate(url.pathname, BASE_PATH);
-  const known = bare !== null && (await rootStaticIndex()).has(bare);
-  if (!known) {
+  if (bare === null || !(await rootStaticIndex()).has(bare)) {
     if (url.pathname === APP_PREFIX || url.pathname.startsWith(`${APP_PREFIX}/`)) {
       return proxyToVm(request, url);
     }
     return withIsolationHeaders(request);
+  }
+  if (!isStaticResource(bare)) {
+    const refusal = refuserRequeteApplication(request);
+    if (refusal !== null) return errorResponse(403, refusal);
+    const target = new URL(url);
+    target.pathname = `${APP_PREFIX}/${bare}`;
+    return proxyToVm(request, target);
   }
   const staticUrl = `${BASE_PATH.replace(/\/+$/, "")}${ROOT_STATIC_ROOT}${bare}`;
   return serveStaticFirst(request, url, staticUrl);
@@ -1130,7 +1157,12 @@ async function cookieHeaderFor(requestPath) {
  * @returns {Promise<Array<{ name: string, value: string, path: string }>>}
  */
 async function documentCookies() {
-  if (state.documentCookieNames.size === 0 || !state.canalPeutRapporterCookies) return [];
+  if (!state.canalPeutRapporterCookies) return [];
+  if (state.documentCookieNames.size === 0) {
+    // La coquille peut signaler une migration nécessaire sans attendre de rapport.
+    demanderALaCoquille({ type: "cookies-document-request" });
+    return [];
+  }
   await refreshDocumentCookies();
   return state.documentCookies;
 }

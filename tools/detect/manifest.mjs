@@ -46,6 +46,7 @@ import { normalizeScripts, normalizeText, parseScalar, stripComment } from "./ya
  * @property {string} [seedsFile] état du db/seeds.rb détecté (absent, vide, utile)
  * @property {Record<string, string>} [env] variables d'environnement déclarées
  * @property {readonly string[]} [envAssumePublic] clés de `env:` assumées publiques
+ * @property {readonly string[]} [browserCookies] noms des cookies JavaScript relayés à Rails
  * @property {readonly string[]} [systemPackages] paquets Debian de la surcouche applicative
  * @property {readonly string[]} [excludePaths] chemins écartés du contexte de construction
  */
@@ -101,13 +102,19 @@ const SCALAR_TARGETS = Object.freeze({ database_prepare: "databasePrepare" });
  * (ADR 0006) : ceux que l'application veut sans que la base mutualisée ait à
  * les porter pour tout le monde.
  */
-const LIST_KEYS = Object.freeze(["system_packages", "exclude", "env_assume_public"]);
+const LIST_KEYS = Object.freeze([
+  "system_packages",
+  "exclude",
+  "env_assume_public",
+  "browser_cookies",
+]);
 
 /** Correspondance clé YAML → clé du manifeste, pour les listes. */
 const LIST_TARGETS = Object.freeze({
   system_packages: "systemPackages",
   exclude: "excludePaths",
   env_assume_public: "envAssumePublic",
+  browser_cookies: "browserCookies",
 });
 
 /**
@@ -129,6 +136,7 @@ const LIST_VALIDATORS = Object.freeze({
     return { values: paths, findings };
   },
   env_assume_public: (liste, source) => validateEnvAssumePublic(liste, source),
+  browser_cookies: (liste, source) => validateBrowserCookies(liste, source),
 });
 
 /** Exemple de valeur attendue, cité quand une clé de liste est mal formée. */
@@ -136,6 +144,7 @@ const LIST_EXAMPLES = Object.freeze({
   system_packages: "[libmagic-dev, libsodium-dev]",
   exclude: "[doc, db/fixtures]",
   env_assume_public: "[DEMO_TOKEN, FAKE_API_KEY]",
+  browser_cookies: "[timezone, locale]",
 });
 
 /** Nom de variable d'environnement conforme à POSIX, longueur bornée. */
@@ -485,6 +494,27 @@ function validateEnvAssumePublic(liste, source) {
   return { values: Object.freeze([...retenus]), findings: Object.freeze(findings) };
 }
 
+/** @param {readonly string[]} liste @param {string} source */
+function validateBrowserCookies(liste, source) {
+  const values = new Set();
+  const findings = [];
+  for (const name of liste) {
+    if (/^[!#$%&'+.^_`|~\w-]{1,256}$/.test(name)) {
+      values.add(name);
+    } else {
+      findings.push(
+        createFinding(
+          SEVERITY.WARNING,
+          "invalid-browser-cookie-name",
+          `${source} : browser_cookies attend des noms de cookies exacts, sans valeur ni joker.`,
+          { source },
+        ),
+      );
+    }
+  }
+  return { values: [...values], findings };
+}
+
 /**
  * Fusionne le manifeste déclaré dans le manifeste détecté (le déclaré gagne).
  * @param {Manifest} detected manifeste issu de l'auto-détection
@@ -558,6 +588,7 @@ export function mergeManifest(detected, declared) {
   if (Array.isArray(declared.envAssumePublic)) {
     merged.envAssumePublic = [...declared.envAssumePublic];
   }
+  if (Array.isArray(declared.browserCookies)) merged.browserCookies = [...declared.browserCookies];
   findings.push(...envSecretFindings({ env: merged.env, assumePublic: merged.envAssumePublic }));
   // Les paquets système s'AJOUTENT au lieu de remplacer : la détection les
   // déduit des gems natives, la déclaration couvre ce qu'aucune gem ne trahit

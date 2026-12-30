@@ -26,6 +26,7 @@ seed:
 env:
   APP_HOST: "http://localhost:8080" # variables exigées par vos initializers
 env_assume_public: [DEMO_TOKEN] # clés de env: assumées publiques — voir plus bas
+browser_cookies: [timezone, locale] # noms des cookies JavaScript dont Rails a besoin
 assets:
   scripts: ["build", "build:css"] # scripts npm de build à déclencher
   output: ["public/dist"] # répertoires produits à remonter dans la sandbox
@@ -33,14 +34,21 @@ system_packages: [libmagickwand-dev] # paquets Debian que vos gems exigent
 exclude: [doc, db/fixtures] # chemins à ne PAS embarquer dans la sandbox
 ```
 
-Neuf clés sont reconnues — `ruby`, `database`, `database_prepare`, `seed`,
-`env`, `assets`, `system_packages`, `exclude`, `env_assume_public` — et toute
+Dix clés sont reconnues — `ruby`, `database`, `database_prepare`, `seed`,
+`env`, `assets`, `system_packages`, `exclude`, `env_assume_public`, `browser_cookies` — et toute
 autre déclenche un diagnostic. Dans le bloc `assets:`, deux clés sont lues,
 `scripts` et `output` : toute autre y est ignorée avec un avertissement.
 `database` accepte `postgresql` ou `sqlite3`, `database_prepare` accepte
 `schema` (défaut) ou `migrate`.
 Les valeurs `env:` sont traitées comme des **données inertes**, jamais
 évaluées au build (voir [`SECURITY.md`](SECURITY.md)).
+
+**Migration des cookies JavaScript.** Si Rails lit un cookie posé par
+JavaScript, ajoutez son nom exact à `browser_cookies`, puis reconstruisez et
+republiez la sandbox. Le journal de démarrage signale qu'un cookie visible a
+été ignoré. Ouvrez la sandbox par sa racine de publication (`/depot/`) pour que
+les chemins de cookies soient vérifiés. Les cookies de session posés par Rails
+via `Set-Cookie` passent par le bocal du proxy.
 
 Elles sont aussi **publiées**. Le bloc `env:` est écrit tel quel dans
 `/app/.railsbox/app-env.sh`, à l'intérieur du disque applicatif — celui que le

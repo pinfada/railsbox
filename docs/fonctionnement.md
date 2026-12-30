@@ -108,13 +108,10 @@ marcherait même pas : ces fichiers sont demandés pendant le chargement de la
 coquille, **avant** que la VM ait booté ; le repli répondrait 503 au lieu de
 404. Un trou plus lent, pas un trou bouché.
 
-La résolution retenue ne route donc rien vers la VM : elle ne fait que
-rediriger un GET same-origin vers un autre chemin statique de la même origine,
-sous `disks/appstatic/`, après un contrôle de **forme** (un seul segment, une
-extension, aucun caractère qui puisse construire un autre chemin). Et les noms
-que la coquille sert elle-même sont exclus en dur, quoi que dise l'inventaire :
-une application qui embarquerait un `public/main.js` ne peut pas prendre la
-place du chargeur qui pilote la VM.
+Le worker contrôle la forme du nom et consulte l’inventaire. Il sert les
+ressources autorisées depuis `disks/appstatic/`. Pour un document actif listé,
+comme `/icon.svg`, il applique les contrôles de `/app/` et demande le fichier à
+la VM. Les fichiers de la coquille, dont `main.js`, gardent la priorité.
 
 ## Le cache des artefacts
 
@@ -133,7 +130,7 @@ Storage**, en stratégie « cache d'abord » :
 
 | Point | Choix |
 | --- | --- |
-| Ce qui est mis en cache | les fichiers-parties des disques et de l'instantané, le noyau et l'initrd nommés dans la configuration v86, si la réponse déclare explicitement `Cache-Control: public` et ne varie que sur la compression |
+| Ce qui est mis en cache | les fichiers-parties des disques et de l'instantané, le noyau et l'initrd nommés dans la configuration v86, si une réponse directe les déclare publics ou les sert sans identifiants avec un `max-age` positif |
 | Ce qui ne l'est pas | un instantané publié d'un seul tenant (sandbox d'avant le découpage), qui est de toute façon mis en cache par la page dans IndexedDB ; un disque lu par requêtes `Range`, dont les réponses 206 sont refusées par Cache Storage ; toute requête portant un en-tête `Range` |
 | Nom du cache | dérivé de la configuration entière, `builtAt` compris. Un changement de configuration bascule sur un cache neuf et supprime l'ancien. La règle est née d'URL de disque applicatif **stables d'une construction à l'autre** ; depuis l'[ADR 0007](docs/decisions/0007-versionnement-des-artefacts-par-empreinte.md) elles portent l'empreinte du contenu, mais elle protège encore les sandboxes publiées avant. |
 | En-têtes | **aucun n'est ajouté.** Les requêtes vers Pages doivent rester « simples » au sens CORS, sous peine d'un préflight que l'hébergeur ne sait pas honorer ([ADR 0001](docs/decisions/0001-distribution-artefacts.md)). La requête est réémise telle quelle, la réponse rendue telle quelle. |

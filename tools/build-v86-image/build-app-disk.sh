@@ -662,7 +662,8 @@ cat > "$OUTPUT_DIR/$NAME-app.json" <<FICHE
   "name": "$NAME",
   "database": "$DATABASE",
   "ruby": "$RUBY_VERSION",
-  "base": "$BASE_IMAGE"
+  "base": "$BASE_IMAGE",
+  "browserCookies": ${BROWSER_COOKIES_JSON:-[]}
 }
 FICHE
 

@@ -132,21 +132,38 @@ export function canUseArtifactCache(request) {
 }
 
 /**
+ * Pages sur notre origine : ignorer aussi le cache HTTP, qui pourrait avoir
+ * gardé une réponse chargée sous session. Le mode de redirection garde cette
+ * sonde sur l'origine du worker.
+ * @param {Request} request
+ */
+export function sonderArtefactAnonyme(request) {
+  return fetch(request, { credentials: "omit", cache: "no-store", redirect: "error" });
+}
+
+/**
  * Une réponse mérite-t-elle d'être ÉCRITE dans le cache d'artefacts ?
  *
  * Un cache indexé par URL peut survivre à la session. Le serveur doit donc
- * déclarer explicitement l'artefact public, en plus de le servir directement.
- * Seule la variation de compression est compatible avec cette clé.
+ * déclarer l'artefact public ou l'avoir servi sans identifiants avec une durée
+ * de cache positive. Seule la variation de compression est compatible avec cette clé.
  * @param {{ status?: number, type?: string, redirected?: boolean, headers?: Headers }} response
+ * @param {boolean} [anonyme] réponse obtenue sans identifiants
  * @returns {boolean}
  */
-export function estArtefactCacheable({ status, type, redirected, headers }) {
+export function estArtefactCacheable({ status, type, redirected, headers }, anonyme = false) {
   if (status !== 200 || type === "opaque" || redirected === true) return false;
+  if (/^(?:text\/html|application\/xhtml\+xml)\b/i.test(headers?.get("content-type") ?? "")) {
+    return false;
+  }
   const control = (headers?.get("cache-control") ?? "").toLowerCase();
   // Les valeurs entre guillemets peuvent elles-mêmes contenir des virgules.
   if (control.includes('"')) return false;
-  const directives = control.split(",");
-  if (!directives.some((directive) => directive.trim() === "public")) return false;
+  const directives = control.split(",").map((directive) => directive.trim());
+  const publicCache = directives.includes("public");
+  const anonymousCache =
+    anonyme && directives.some((directive) => /^max-age\s*=\s*0*[1-9]\d*$/.test(directive));
+  if (!publicCache && !anonymousCache) return false;
   if (
     directives.some((directive) => /^\s*(private|no-store|no-cache)(\s*=|\s*$)/.test(directive))
   ) {
