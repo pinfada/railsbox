@@ -195,7 +195,7 @@ cache in Cache Storage**, cache-first:
 | Point | Choice |
 | --- | --- |
 | What is cached | the disk and snapshot parts, kernel and initrd named in the v86 configuration when a direct response declares them public or serves them without credentials with a positive `max-age` |
-| What is not | a snapshot published as a single file (a sandbox built before the split), which the page caches in IndexedDB anyway; a disk read via `Range` requests, whose 206 responses Cache Storage rejects; any request carrying a `Range` header |
+| What is not | a snapshot published as a single file (a sandbox built before the split), which the page caches in IndexedDB anyway (except for a private distribution, where nothing outlives the session); a disk read via `Range` requests, whose 206 responses Cache Storage rejects; any request carrying a `Range` header |
 | Cache name | derived from the whole configuration, `builtAt` included. A configuration change switches to a fresh cache and deletes the old one. The rule came from application disk URLs being **stable across builds**; since [ADR 0007](decisions/0007-versionnement-des-artefacts-par-empreinte.md) they carry a content fingerprint, but it still protects sandboxes published before it. |
 | Headers | **none are added.** Requests to Pages must stay "simple" in the CORS sense, otherwise they trigger a preflight the host cannot honour ([ADR 0001](decisions/0001-distribution-artefacts.md)). The request is replayed as is, the response returned as is. |
 | Quota | `StorageManager.estimate` before writing, with a 10% margin; a write failure is logged once and has no effect — **the request always completes**, cache or no cache. |

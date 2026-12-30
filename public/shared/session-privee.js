@@ -95,6 +95,45 @@ export function estRefusDeSession(status, headers) {
   return status === 401 && lireEnTete(headers, EN_TETE_AUTH) === AUTH_EXPIREE;
 }
 
+/** Une réponse que l'hébergeur destine à un seul utilisateur, ou défend de garder. */
+const RESERVEE = /(?:^|,)\s*(?:private|no-store)\s*(?:[,=]|$)/i;
+
+/** Une réponse qui dépend de l'identité de qui la demande. */
+const SELON_L_IDENTITE = /(?:^|,)\s*(?:cookie|authorization|\*)\s*(?:,|$)/i;
+
+/**
+ * L'hébergeur sert-il ce fichier au titulaire d'une session ?
+ *
+ * Lu sur la réponse qui porte v86-config.json. Rien n'est à déclarer : un
+ * hébergeur qui ne dirait pas cela laisserait déjà le navigateur, et tout
+ * mandataire, garder ces fichiers au-delà de la session. GitHub Pages annonce
+ * `max-age=600` et `Vary: Accept-Encoding` : une sandbox publique n'est jamais
+ * prise pour privée.
+ * @param {unknown} headers `Headers`, `Map` ou objet nu
+ * @returns {boolean}
+ */
+export function estDistributionPrivee(headers) {
+  // Une valeur entre guillemets peut porter des virgules : ce ne sont pas des directives.
+  const directives = (lireEnTete(headers, "cache-control") ?? "").replace(/"(?:\\.|[^"\\])*"/g, "");
+  return RESERVEE.test(directives) || SELON_L_IDENTITE.test(lireEnTete(headers, "vary") ?? "");
+}
+
+/**
+ * Cette réponse interdit-elle de garder un instantané sur ce poste ?
+ *
+ * Une panne (5xx, 404) ne prouve rien : les pages d'erreur des CDN se disent
+ * volontiers `private, no-store`, et effacer la copie d'une sandbox publique
+ * pour si peu coûterait au visiteur un retéléchargement.
+ * @param {number} status
+ * @param {unknown} headers `Headers`, `Map` ou objet nu
+ * @returns {boolean}
+ */
+export function interditInstantane(status, headers) {
+  if (estRefusDeSession(status, headers)) return true;
+  const parlante = (status >= 200 && status < 300) || status === 401 || status === 403;
+  return parlante && estDistributionPrivee(headers);
+}
+
 /** Issues possibles d'une requête retenue. */
 export const RESTAUREE = "restauree";
 export const ABANDON = "abandon";

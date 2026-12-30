@@ -76,6 +76,16 @@ const SNAPSHOT_STORE = "states";
 // réparation. Sous la clé nue, tout instantané qui peut en porter, y compris
 // ceux d'avant cette distinction. « Session seulement » ne garde que le premier.
 const valuelessKey = (key) => `sans-valeur:${key}`;
+// Vrai dès que la distribution se révèle privée, et jusqu'à la fermeture de la
+// page. Voir interdireInstantanes().
+let instantanesInterdits = false;
+// Date du dernier passage en privé, rangée à côté des instantanés pour les AUTRES
+// onglets : l'un d'eux peut finir une capture après l'effacement. Rien ne la
+// retire, pas même un retour en public : elle ne gêne que les onglets plus vieux
+// qu'elle. Une sandbox toujours publique n'en a jamais. Ce module est
+// chargé juste après la lecture de v86-config.json, dont il date la réponse.
+const CLE_INTERDICTION = "interdiction";
+const REPONSE_LUE_LE = Date.now();
 
 /**
  * @param {{
@@ -104,6 +114,7 @@ export async function bootVm({ onConsole = () => {}, config, fresh = false }) {
   // Deux sources, dans l'ordre : le cache IndexedDB de ce navigateur, puis
   // l'instantané pré-calculé livré avec l'image (aucun utilisateur final ne
   // devrait jamais subir un boot à froid). ?fresh=1 purge et force le froid.
+  // Une distribution privée n'a que la seconde source : interdireInstantanes().
   const snapshotKey = JSON.stringify(config);
   const snapshot = fresh
     ? await purgeSnapshot(onConsole)
@@ -204,7 +215,7 @@ async function resolveSnapshot(snapshotKey, config, onConsole) {
 }
 
 async function purgeSnapshot(onConsole) {
-  await snapshotDelete().catch(() => {});
+  await snapshotKeepOnly(null).catch(() => {});
   onConsole("[v86] boot à froid demandé (?fresh=1) — instantané purgé");
   return { state: null, fromCache: false };
 }
@@ -358,6 +369,9 @@ function createFacade(emulator, state, onConsole, snapshot) {
     if (snapshot.wasRestored) {
       return "[v86] VM restaurée depuis l'instantané — pas de nouvelle sauvegarde";
     }
+    if (instantanesInterdits) {
+      return "[v86] distribution privée — instantané non conservé sur ce poste";
+    }
     const isRefused = () => snapshot.hasVisitorValues && !keepsValues();
     const refusal =
       "[v86] valeurs en session seulement — instantané non conservé, prochain boot à froid";
@@ -446,7 +460,22 @@ function snapshotOpenDb() {
   });
 }
 
+/**
+ * Distribution privée : plus aucun instantané lu ni écrit d'ici la fermeture de
+ * la page, et ceux d'avant sont effacés.
+ *
+ * Une copie locale survivrait à la session, et rien ne dirait à quel compte
+ * elle appartient : le cookie de session est hors de portée de cette page.
+ * L'interdiction tient même si l'effacement échoue.
+ * @returns {Promise<void>}
+ */
+export function interdireInstantanes() {
+  instantanesInterdits = true;
+  return snapshotReplaceAll((store) => store.put(Date.now(), CLE_INTERDICTION));
+}
+
 async function snapshotGet(key) {
+  if (instantanesInterdits) return null;
   const db = await snapshotOpenDb();
   const read = (storedKey) =>
     new Promise((resolve, reject) => {
@@ -454,7 +483,9 @@ async function snapshotGet(key) {
       request.onsuccess = () => resolve(request.result ?? null);
       request.onerror = () => reject(request.error);
     });
-  return (await read(key)) ?? read(valuelessKey(key));
+  const found = (await read(key)) ?? (await read(valuelessKey(key)));
+  // Relu : la session a pu être refusée pendant la lecture.
+  return instantanesInterdits ? null : found;
 }
 
 /**
@@ -464,18 +495,30 @@ async function snapshotGet(key) {
  */
 async function snapshotPut(key, buffer) {
   const db = await snapshotOpenDb();
+  // Relu ICI, sans attente avant l'ouverture de la transaction : une session
+  // perdue pendant la capture aurait sinon effacé trop tôt.
+  if (instantanesInterdits) throw new Error("distribution privée");
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(SNAPSHOT_STORE, "readwrite");
-    // Un seul instantané conservé : on purge avant d'écrire (clés = configs).
-    transaction.objectStore(SNAPSHOT_STORE).clear();
-    transaction.objectStore(SNAPSHOT_STORE).put(buffer, key);
+    const store = transaction.objectStore(SNAPSHOT_STORE);
+    const interdiction = store.get(CLE_INTERDICTION);
+    interdiction.onsuccess = () => {
+      if (interdiction.result >= REPONSE_LUE_LE) {
+        reject(new Error("distribution devenue privée dans un autre onglet"));
+        return;
+      }
+      // Un seul instantané conservé : on purge avant d'écrire (clés = configs).
+      store.clear();
+      if (interdiction.result) store.put(interdiction.result, CLE_INTERDICTION);
+      store.put(buffer, key);
+    };
     transaction.oncomplete = () => resolve();
     transaction.onerror = () => reject(transaction.error);
   });
 }
 
 /**
- * @param {string} keptKey seul instantané à garder, s'il existe
+ * @param {string | null} keptKey seul instantané à garder, s'il existe
  * @returns {Promise<void>}
  */
 async function snapshotKeepOnly(keptKey) {
@@ -485,19 +528,26 @@ async function snapshotKeepOnly(keptKey) {
     const store = transaction.objectStore(SNAPSHOT_STORE);
     const keys = store.getAllKeys();
     keys.onsuccess = () => {
-      for (const key of keys.result) if (key !== keptKey) store.delete(key);
+      for (const key of keys.result) {
+        if (key !== keptKey && key !== CLE_INTERDICTION) store.delete(key);
+      }
     };
     transaction.oncomplete = () => resolve();
     transaction.onerror = () => reject(transaction.error);
   });
 }
 
-/** @returns {Promise<void>} */
-async function snapshotDelete() {
+/**
+ * @param {(store: IDBObjectStore) => void} ecrire écriture de la même transaction
+ * @returns {Promise<void>}
+ */
+async function snapshotReplaceAll(ecrire) {
   const db = await snapshotOpenDb();
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(SNAPSHOT_STORE, "readwrite");
-    transaction.objectStore(SNAPSHOT_STORE).clear();
+    const store = transaction.objectStore(SNAPSHOT_STORE);
+    store.clear();
+    ecrire(store);
     transaction.oncomplete = () => resolve();
     transaction.onerror = () => reject(transaction.error);
   });

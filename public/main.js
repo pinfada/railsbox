@@ -26,7 +26,7 @@ import { nomSandbox } from "./shared/nom-sandbox.js";
 import { ouvrirApplication } from "./shared/ouverture.js";
 import { VERSION_RAILSBOX } from "./shared/version.js";
 import { createVeilleController } from "./shared/veille.js";
-import { PLAFOND_RETENTION_MS } from "./shared/session-privee.js";
+import { PLAFOND_RETENTION_MS, interditInstantane } from "./shared/session-privee.js";
 import {
   MESSAGE_CANAL_DEMANDE,
   MESSAGE_CANAL_OK,
@@ -927,6 +927,9 @@ async function bootSelectedEngine() {
   // portait 08:09. Ce n'est pas un en-tête ajouté (pas de préflight, ADR 0001),
   // c'est un mode de cache : le contrat des requêtes simples est préservé.
   const configResponse = await fetch(V86_CONFIG_URL, { cache: "reload" });
+  // Avant le refus ci-dessous : une session expirée ou révoquée doit emporter
+  // la copie qu'une visite antérieure aurait laissée sur ce poste.
+  if (interditInstantane(configResponse.status, configResponse.headers)) await oublierInstantanes();
   if (!configResponse.ok) {
     throw new Error("v86-config.json introuvable — construisez d'abord la sandbox");
   }
@@ -980,6 +983,9 @@ async function traiterSessionExpiree() {
   if (sessionSuspendue) return;
   sessionSuspendue = { depuis: Date.now() };
   logLine("Session expirée : lecture de disque retenue, VM suspendue — rien n'est perdu.");
+  // Un hébergeur a pu servir la configuration sans rien annoncer. Ce refus, lui,
+  // prouve que la distribution est privée.
+  void oublierInstantanes();
   try {
     await vmInstance?.pause?.();
   } catch (error) {
@@ -1000,6 +1006,14 @@ async function traiterSessionExpiree() {
     },
   });
   await attendreRetablissement();
+}
+
+/** Distribution privée : aucun instantané ne doit survivre à la session. */
+async function oublierInstantanes() {
+  const { interdireInstantanes } = await import("./vm/v86-vm.js");
+  await interdireInstantanes().catch((error) =>
+    logLine(`[session] instantané local non effacé (${error.message}) — il ne sera pas relu`),
+  );
 }
 
 /**
