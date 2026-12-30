@@ -1148,6 +1148,8 @@ async function proxyToVm(request, url) {
       cookie: withCookies ? await cookieHeaderFor(url.pathname) : null,
       // Pour la page, quand c'est elle qui tient les cookies.
       avecCookies: withCookies,
+      // Sur sa propre requête, elle reprend le bocal entier : chemins, échéances.
+      ...(url.pathname.startsWith(`${APP_PREFIX}/.railsbox/`) && { bocal: cookieJar.snapshot() }),
     };
     const reply = await sendToBridge(bridgePort, descriptor, body);
     // La page tient désormais les cookies : aucun ne doit atteindre la visite suivante.

@@ -27,11 +27,15 @@ const ESSAIS = 5;
 const DELAI_ESSAI_MS = 2_000;
 
 /**
- * @typedef {{ path: string, cookie?: string | null, avecCookies?: boolean }} Requete
+ * @typedef {{ path: string, cookie?: string | null, avecCookies?: boolean,
+ *   bocal?: unknown }} Requete
  *   `avecCookies` manque sous un worker d'une version antérieure. On les joint alors :
  *   se tromper dans l'autre sens déconnecterait le visiteur de son application.
  * @typedef {{ status: number, headers: Array<[string, string]>, body: ArrayBuffer | null,
  *   oublier?: boolean }} Reponse `oublier` : le worker vide son bocal
+ * @typedef {{ oublier: boolean, repondu: boolean, cookie?: string | null, bocal?: unknown }} Message
+ *   requête de la page au worker, et ce qu'il y a joint : son en-tête `Cookie`, et
+ *   son bocal s'il est à jour
  */
 
 /**
@@ -60,7 +64,7 @@ export function creerCookiesPrives({ racine, retirerCopie, cookiesDuDocument, jo
   const effacements = new Set();
   // Requêtes de la page au worker, que la VM ne voit pas. Gardées : un essai
   // abandonné peut arriver bien après.
-  /** @type {Map<string, { oublier: boolean, cookie?: string | null }>} */
+  /** @type {Map<string, Message>} */
   const messages = new Map();
 
   /** @returns {Promise<any[] | null>} la copie retirée du poste, s'il y en avait une */
@@ -79,60 +83,56 @@ export function creerCookiesPrives({ racine, retirerCopie, cookiesDuDocument, jo
   /**
    * Fait passer une réponse de la page par le worker. Quand elle revient, il a
    * fini de traiter toutes celles d'avant.
-   * @param {{ oublier: boolean }} options
-   * @returns {Promise<string | null | undefined>} l'en-tête `Cookie` qu'il y a joint ;
-   *   `undefined` s'il n'a pas répondu
+   * @param {{ oublier: boolean, essais?: number }} options
+   * @returns {Promise<Message>}
    */
-  async function passerParLeWorker({ oublier }) {
+  async function passerParLeWorker({ oublier, essais = ESSAIS }) {
     const chemin = `${prefixe}${crypto.randomUUID()}`;
-    /** @type {{ oublier: boolean, cookie?: string | null }} */
-    const message = { oublier };
+    /** @type {Message} */
+    const message = { oublier, repondu: false };
     messages.set(chemin, message);
-    for (let essai = 0; essai < ESSAIS; essai += 1) {
+    for (let essai = 0; essai < essais; essai += 1) {
       const signal = AbortSignal.timeout(DELAI_ESSAI_MS);
-      const passee = await fetch(chemin, { cache: "no-store", signal }).then(
+      message.repondu = await fetch(chemin, { cache: "no-store", signal }).then(
         (reponse) => reponse.status === 204,
         () => false,
       );
-      if (passee) break;
+      if (message.repondu) break;
     }
-    return message.cookie;
+    return message;
   }
 
   /**
-   * Remplit le bocal de ce que le worker tenait. Sa copie sur le poste manque ou
-   * retarde si le navigateur a refusé de l'écrire : on y rejoue ce que cette page
-   * a vu passer, puis on s'aligne sur l'en-tête qu'il vient d'envoyer.
-   * @param {any[]} copie
-   * @param {string | null | undefined} entete
+   * Remplit le bocal de ce que le worker tenait.
+   * @param {any[]} copie retirée du poste
+   * @param {Message} message ce que le worker vient de joindre
    */
-  function reprendre(copie, entete) {
+  function reprendre(copie, { repondu, bocal: exact, cookie: entete }) {
+    if (repondu && Array.isArray(exact)) {
+      bocal.load(exact);
+      return;
+    }
+    // La copie retarde si le navigateur a refusé de l'écrire : on y rejoue ce que
+    // cette page a vu passer. `Max-Age` se compte depuis la réponse.
     bocal.load(copie);
     for (const { brut, chemin, recu } of poses.values()) {
-      horloge = recu; // `Max-Age` se compte depuis la réponse
+      horloge = recu;
       bocal.ingest([brut], chemin);
     }
     horloge = null;
+    // Un worker d'une version antérieure ne montre que son en-tête, sans chemins ni
+    // échéances : il dit ce qui n'a plus cours, pas de quoi reprendre le reste.
     const etat = bocal.snapshot();
     const joints = etat.filter(({ path }) => pathMatches(path, prefixe));
-    // Le worker joint aussi à son en-tête les cookies du document : pas les siens.
+    const noms = new Set(joints.map(({ name }) => name));
     const duDocument = new Set(cookiesDuDocument().map(({ name }) => name));
     const tenus = parseDocumentCookie(entete).filter(
-      ({ name }) => joints.some((cookie) => cookie.name === name) || !duDocument.has(name),
+      ({ name }) => noms.has(name) || !duDocument.has(name),
     );
-    // Un worker tout juste redémarré n'a encore rien relu : son silence ne dit rien.
-    if (tenus.length === 0) return;
-    const restants = [...joints];
-    bocal.load([
-      ...etat.filter((cookie) => !joints.includes(cookie)),
-      ...tenus.map(({ name, value }) => {
-        const connu = restants.find((cookie) => cookie.name === name && cookie.value === value);
-        if (connu) restants.splice(restants.indexOf(connu), 1); // un par chemin
-        // Reçu avant cette page, et jamais écrit : ses attributs sont perdus.
-        const path = [...joints, ...copie].find((cookie) => cookie.name === name)?.path ?? "/";
-        return connu ?? { name, value, path, expiresAt: null };
-      }),
-    ]);
+    // S'il n'a pas répondu à temps, son silence ne dit rien.
+    if (!repondu && tenus.length === 0) return;
+    const enCours = new Set(tenus.map(({ name, value }) => `${name}=${value}`));
+    bocal.load(etat.filter((c) => !joints.includes(c) || enCours.has(`${c.name}=${c.value}`)));
   }
 
   /** Note de quoi faire oublier au worker chaque cookie qu'il peut tenir. */
@@ -155,16 +155,18 @@ export function creerCookiesPrives({ racine, retirerCopie, cookiesDuDocument, jo
   /**
    * Retire la copie du poste, y compris celle qu'une réponse déjà partie ferait
    * encore écrire, puis fait oublier ces cookies au worker.
-   * @param {(copie: any[], entete: string | null | undefined) => void} [avantOubli]
+   * @param {(copie: any[], message: Message) => void} [avantOubli]
    */
   function vider(avantOubli = () => {}) {
     file = file.then(async () => {
-      const avant = await retirerDuPoste();
-      await passerParLeWorker({ oublier: false });
-      const entete = await passerParLeWorker({ oublier: false });
-      const copie = (await retirerDuPoste()) ?? avant ?? [];
-      noterEffacements([...(avant ?? []), ...copie], entete);
-      avantOubli(copie, entete);
+      // D'abord lui : tout juste redémarré, il relit sa copie avant qu'on la retire,
+      // et finit d'écrire. Un seul essai, l'effacement n'attend pas davantage.
+      const { repondu } = await passerParLeWorker({ oublier: false, essais: 1 });
+      const copie = (await retirerDuPoste()) ?? [];
+      const message = await passerParLeWorker({ oublier: false });
+      if (!repondu) copie.push(...((await retirerDuPoste()) ?? []));
+      noterEffacements(copie, message.cookie);
+      avantOubli(copie, { ...message, repondu: repondu && message.repondu });
       await passerParLeWorker({ oublier: true });
     });
   }
@@ -214,8 +216,8 @@ export function creerCookiesPrives({ racine, retirerCopie, cookiesDuDocument, jo
       actif = true;
       if (enCours) {
         pret = new Promise((resolve) => {
-          vider((copie, entete) => {
-            reprendre(copie, entete);
+          vider((copie, message) => {
+            reprendre(copie, message);
             resolve();
           });
         });
@@ -237,7 +239,8 @@ export function creerCookiesPrives({ racine, retirerCopie, cookiesDuDocument, jo
     async relayer(requete, servir) {
       const message = messages.get(requete.path);
       if (message) {
-        message.cookie = requete.cookie ?? null;
+        message.cookie = requete.cookie;
+        message.bocal = requete.bocal;
         if (!message.oublier) return { status: 204, headers: [], body: null };
         // Un worker d'une version antérieure ignore `oublier`, pas ces en-têtes.
         const headers = [...effacements].map(
