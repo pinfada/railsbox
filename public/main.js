@@ -42,6 +42,8 @@ const V86_CONFIG_URL = new URL("disks/v86-config.json", document.baseURI).href;
 // Chemin de la coquille elle-même : il nomme le verrou d'élection, pour que
 // deux démonstrations publiées sur la même origine ne se bloquent pas.
 const SHELL_PATH = new URL("./", document.baseURI).pathname;
+// Seules adresses où l'objet VM est donné aux outils de développement.
+const HOTES_LOCAUX = ["localhost", "127.0.0.1", "[::1]"];
 // Deuxième chance après réparation : l'application vient d'être relancée
 // avec les nouvelles variables, elle doit rebooter (plusieurs minutes).
 const MAX_REPAIR_RETRIES = 2;
@@ -58,7 +60,8 @@ const MAX_REPAIR_RETRIES = 2;
 // et peut y ajouter un `<script src="/app/…">` — même origine, donc autorisé
 // par notre CSP. Ce script s'exécute ici, avec l'URL de cette page : aucun
 // filtre sur l'ÉMETTEUR ne le distingue de nous. Il ne peut pas, en revanche,
-// obtenir ce port.
+// obtenir ce port. C'est un durcissement, pas une isolation : ce qu'il ne
+// garantit pas est écrit dans SECURITY.md (« Le canal privé »).
 let canalCommande = null;
 // Le canal a-t-il été CONFIRMÉ par le worker ? Un canal proposé n'est pas un
 // canal adopté : le worker peut le refuser (nonce périmé, tour déjà clos).
@@ -641,7 +644,10 @@ async function start() {
   etape("vm");
   const vm = await bootSelectedEngine();
   vmInstance = vm;
-  window.__vm = vm; // hook de diagnostic (DevTools)
+  // Pour DevTools, en local SEULEMENT : l'application partage notre origine, un
+  // de ses scripts lirait donc `parent.__vm` et, par lui, chaque requête avec
+  // son `cookie:` en clair.
+  if (HOTES_LOCAUX.includes(location.hostname)) window.__vm = vm;
   setBadge("vm", true);
 
   // Le SW peut être tué/redémarré à tout moment par le navigateur : il perd
@@ -730,7 +736,7 @@ async function start() {
   // v86 : capture l'état mémoire post-boot pour des démarrages en secondes.
   if (typeof vm.persistSnapshot === "function") {
     logLine("Sauvegarde de l'instantané mémoire en arrière-plan…");
-    vm.persistSnapshot()
+    vm.persistSnapshot(() => inspector?.keepsValues() ?? true)
       .then((message) => logLine(message))
       .catch((error) => logLine(`Instantané non sauvegardé: ${error.message}`));
   }
@@ -845,6 +851,7 @@ function installInspector(vm) {
     registry,
     onLog: (message) => logLine(message),
     onApply: (variables) => vm.applyEnvironment(variables),
+    onSessionOnly: () => vm.forgetVisitorValues(),
   });
   document.getElementById("env-slot").append(inspector.element);
 }

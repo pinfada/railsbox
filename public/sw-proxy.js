@@ -37,6 +37,7 @@ import {
   isStaticResource,
   verifierReponseCanal,
   parseRootStaticIndex,
+  poserPolitiqueApplication,
   prepareProxyHeaders,
   responseBodyFor,
   rootStaticCandidate,
@@ -90,6 +91,15 @@ const RAW_ASSET_PREFIX = `${BASE_PATH.replace(/\/+$/, "")}/disks/`;
 const STATIC_PUBLIC_PREFIXES = [STATIC_ASSETS_ROOT, ROOT_STATIC_ROOT].map(
   (path) => `${BASE_PATH.replace(/\/+$/, "")}${path}`,
 );
+// Un cadre et un worker ne sont jamais la coquille, quelle que soit l'adresse.
+const DESTINATIONS_HORS_COQUILLE = new Set([
+  "iframe",
+  "frame",
+  "object",
+  "embed",
+  "worker",
+  "sharedworker",
+]);
 const REQUEST_TIMEOUT_MS = 120_000;
 const PORT_RECOVERY_TIMEOUT_MS = 10_000;
 // PLAFOND quand la coquille est VIVANTE mais muette. v86 émule sur le fil
@@ -254,7 +264,7 @@ sw.addEventListener("activate", (event) =>
 // Il reste ici DEUX messages, et aucun n'accorde de droit :
 //  - `coquille-canal-demande` fait ouvrir un tour de rétablissement ;
 //  - `coquille-canal` RÉPOND à un tour, avec le nonce qu'il portait.
-// `isShellClient` filtre les deux : deux gardes valent mieux qu'une.
+// `estCoquille` filtre les deux : deux gardes valent mieux qu'une.
 sw.addEventListener("message", (event) => {
   const type = event.data?.type;
   if (estCommandePrivilegiee(type)) {
@@ -266,7 +276,7 @@ sw.addEventListener("message", (event) => {
     return;
   }
   if (type !== MESSAGE_ETABLIR_CANAL && type !== MESSAGE_CANAL_DEMANDE) return;
-  if (!isShellClient(sourceUrl(event), { origin: sw.location.origin, basePath: BASE_PATH })) {
+  if (!estCoquille(event.source)) {
     warnOnce("client-refuse", "canal refusé : seul le document coquille commande le proxy");
     return;
   }
@@ -416,7 +426,7 @@ async function reclamerCanal() {
   purgerDemandesCanal(state.demandesCanal, maintenant);
   const clientList = await sw.clients.matchAll({ type: "window", includeUncontrolled: true });
   for (const client of clientList) {
-    if (!isShellClient(client.url, { origin: sw.location.origin, basePath: BASE_PATH })) continue;
+    if (!estCoquille(client)) continue;
     const nonce = nonceCanal();
     state.demandesCanal.set(nonce, { clientId: client.id ?? null, at: maintenant });
     client.postMessage({ type: MESSAGE_CANAL_PERDU, nonce });
@@ -433,6 +443,22 @@ function nonceCanal() {
   if (typeof cryptographie?.randomUUID === "function") return cryptographie.randomUUID();
   const octets = cryptographie.getRandomValues(new Uint8Array(16));
   return [...octets].map((octet) => octet.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Ce client est-il la coquille ? L'adresse ne suffit pas : l'application peut
+ * afficher la coquille dans un cadre à elle, et en piloter le code avant le
+ * nôtre. La vraie coquille est une page, jamais un cadre. On refuse « nested »
+ * plutôt que d'exiger « top-level » : Firefox et WebKit nomment « auxiliary »
+ * une fenêtre ouverte par une autre page, et c'est une coquille entière.
+ * @param {any} client
+ * @returns {boolean}
+ */
+function estCoquille(client) {
+  return (
+    client?.frameType !== "nested" &&
+    isShellClient(client?.url, { origin: sw.location.origin, basePath: BASE_PATH })
+  );
 }
 
 /**
@@ -477,9 +503,7 @@ function adoptBridgePort(port) {
 async function coquilleVivante() {
   try {
     const clientList = await sw.clients.matchAll({ type: "window", includeUncontrolled: true });
-    return clientList.some((client) =>
-      isShellClient(client.url, { origin: sw.location.origin, basePath: BASE_PATH }),
-    );
+    return clientList.some(estCoquille);
   } catch {
     // Une énumération qui échoue ne doit pas faire conclure à la disparition :
     // on retombe sur le comportement d'avant, qui est le plus prudent.
@@ -892,14 +916,17 @@ sw.addEventListener("fetch", (event) => {
   // démonstration de référence, dont le dépôt d'artefacts est un autre Pages
   // de github.io. Un prédicat d'origine y laissait le cache vide, défaut
   // invisible en local. Le verdict définitif reste rendu dans serveArtifact.
-  if (!inApp && isArtifactCandidate(request, url)) {
+  // Un document ou un worker n'est jamais un artefact : il lui faut la politique
+  // de l'application, et un script a pu déposer le sien dans ce cache.
+  const execute = sameOrigin && executeHorsCoquille(request);
+  if (!inApp && !execute && isArtifactCandidate(request, url)) {
     event.respondWith(serveArtifact(event));
     return;
   }
   // Le reste du cross-origin et du dossier /disks/ (config, instantané,
   // assets extraits hors serveStaticFirst) est laissé au navigateur : ni le
   // proxy /app/* ni la ré-injection COOP/COEP n'ont rien à y faire.
-  if (!sameOrigin || url.pathname.startsWith(RAW_ASSET_PREFIX)) {
+  if (!sameOrigin || (url.pathname.startsWith(RAW_ASSET_PREFIX) && !execute)) {
     return;
   }
   const staticUrl = staticAssetPath(url.pathname, BASE_PATH);
@@ -920,10 +947,31 @@ sw.addEventListener("fetch", (event) => {
     event.respondWith(proxyToVm(event.request, url));
     return;
   }
-  if (event.request.method === "GET") {
+  if (event.request.method === "GET" || execute) {
     event.respondWith(withIsolationHeaders(event.request));
   }
 });
+
+/**
+ * Cette réponse s'exécutera-t-elle ailleurs que dans la coquille ?
+ *
+ * Un document et un worker tiennent leur politique de la réponse qui les porte,
+ * jamais de qui les ouvre. L'application pouvait donc afficher n'importe quelle
+ * page de l'hébergeur dans un cadre et se servir de son réseau, sans limite.
+ *
+ * On juge l'USAGE, pas l'adresse : l'hébergeur sert le même fichier sous
+ * « /disks/assets/… » et « /disks/%61ssets/… », et aucune liste ne les énumère.
+ * La coquille n'est exemptée qu'ouverte comme page : elle a sa propre politique.
+ * @param {Request} request requête de notre origine
+ * @returns {boolean}
+ */
+function executeHorsCoquille(request) {
+  if (DESTINATIONS_HORS_COQUILLE.has(request.destination)) return true;
+  return (
+    request.mode === "navigate" &&
+    !isShellClient(request.url, { origin: sw.location.origin, basePath: BASE_PATH })
+  );
+}
 
 /** @param {Request} request */
 function refuserRequeteApplication(request) {
@@ -1019,6 +1067,7 @@ async function serveStaticFirst(request, url, staticUrl) {
           "Content-Security-Policy",
           "sandbox; default-src 'none'; frame-ancestors 'self'",
         );
+      else poserPolitiqueApplication(headers);
       return new Response(response.body, { status: 200, headers });
     }
   } catch {
@@ -1037,6 +1086,7 @@ async function withIsolationHeaders(request) {
   const headers = new Headers(response.headers);
   headers.set("Cross-Origin-Opener-Policy", "same-origin");
   headers.set("Cross-Origin-Embedder-Policy", "require-corp");
+  if (executeHorsCoquille(request)) poserPolitiqueApplication(headers);
   return new Response(response.body, {
     status: response.status,
     statusText: response.statusText,
@@ -1088,7 +1138,7 @@ async function proxyToVm(request, url) {
     };
     const reply = await sendToBridge(bridgePort, descriptor, body);
     const headers = await harvestCookies(reply.headers, url.pathname, withCookies);
-    return buildResponse(reply, headers, request.mode === "navigate");
+    return buildResponse(reply, headers);
   } catch (error) {
     return errorResponse(502, `Pont HTTP en erreur: ${messageErreur(error)}`);
   }
@@ -1273,13 +1323,12 @@ function sendToBridge(bridgePort, descriptor, body) {
 /**
  * @param {{ status: number, statusText?: string, body?: ArrayBuffer | null }} reply
  * @param {Array<[string, string]>} headers en-têtes déjà débarrassés des cookies
- * @param {boolean} navigation
  */
-function buildResponse(reply, headers, navigation) {
+function buildResponse(reply, headers) {
   return new Response(responseBodyFor(reply.status, reply.body), {
     status: reply.status,
     statusText: reply.statusText ?? "",
-    headers: prepareProxyHeaders(headers, sw.location, BASE_PATH, navigation),
+    headers: prepareProxyHeaders(headers, sw.location, BASE_PATH),
   });
 }
 
@@ -1355,12 +1404,11 @@ async function persistCookies() {
  * @param {string} message
  */
 function errorResponse(status, message) {
-  return new Response(errorPage(status, message), {
-    status,
-    headers: {
-      "Content-Type": "text/html; charset=utf-8",
-      "Cross-Origin-Embedder-Policy": "require-corp",
-      "Cross-Origin-Resource-Policy": "same-origin",
-    },
+  const headers = new Headers({
+    "Content-Type": "text/html; charset=utf-8",
+    "Cross-Origin-Embedder-Policy": "require-corp",
+    "Cross-Origin-Resource-Policy": "same-origin",
   });
+  poserPolitiqueApplication(headers);
+  return new Response(errorPage(status, message), { status, headers });
 }

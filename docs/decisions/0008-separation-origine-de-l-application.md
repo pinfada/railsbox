@@ -146,6 +146,9 @@ l'évitent, et une épreuve les couvre (`tests/e2e/relais-onglets.e2e.spec.mjs`)
 
 ## Ce que la capacité ne ferme pas
 
+Relevé complété le 30/12/2026. `SECURITY.md` (« Le canal privé ») en donne le
+résumé : ce qui est garanti, ce qui ne l'est pas.
+
 **Le même client, si la coquille perd la course.** L'argument d'ordre ci-dessus
 est solide mais il n'est pas une frontière : il tient à ce que notre code
 s'exécute en premier et à ce que la LISTE des intrinsèques capturés soit
@@ -154,11 +157,29 @@ une ; elle relève d'une énumération, pas d'une preuve. C'est du durcissement,
 pas de l'isolation — et c'est pourquoi la séparation d'origine reste la seule
 issue de fond.
 
+**Une coquille que l'application ouvre elle-même.** L'argument d'ordre suppose
+que notre module s'exécute avant tout code étranger. C'est faux d'une coquille
+que l'application charge à la même adresse : elle en pilote la fenêtre avant
+nous. Dans un cadre, elle obtenait ainsi le canal au redémarrage du worker ; le
+worker refuse désormais un client `nested`. Dans une nouvelle fenêtre, ouverte
+au premier clic du visiteur, la voie reste libre : Chromium annonce cette
+fenêtre `top-level`, comme un onglet ordinaire.
+
+**Ce que le port transporte.** Le port ne fuit pas, mais chaque requête traverse
+d'autres fonctions du même realm, qu'un script de l'application peut remplacer :
+
+- `window.__vm` donnait l'objet VM entier, sur toute sandbox publiée. Il n'est
+  plus exposé qu'en local ;
+- `TextEncoder.prototype.encode` voit toujours passer chaque requête, en-tête
+  `cookie:` compris ;
+- `V86.prototype.serial0_send` reçoit toujours l'émulateur en `this`, donc la VM
+  et sa mémoire.
+
 **Le reste de l'origine.** Un XSS applicatif lit toujours l'IndexedDB du bocal
 à cookies et le `localStorage` de l'inspecteur : ce sont des risques distincts,
 décrits dans `SECURITY.md`, que cette capacité ne prétend pas couvrir.
 
-Ces deux points ont la même racine, et une seule issue : la séparation
+Ces points ont la même racine, et une seule issue : la séparation
 d'origine décrite ci-dessous, qui n'est pas décidée.
 
 ## Pourquoi `allow-same-origin` est là

@@ -38,6 +38,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 
 import { urlSandbox } from "../live/url-sandbox.mjs";
+import { exposerVm } from "./exposer-vm.mjs";
 import { repetitionsDemandees, tauxDemandes } from "./taux.mjs";
 
 const URL_SANDBOX = urlSandbox();
@@ -134,6 +135,7 @@ test.describe("Boot sous bridage processeur", () => {
  * @returns {Promise<Mesure>}
  */
 async function mesurerUnBoot(contexte, taux, essai) {
+  await exposerVm(contexte);
   const page = await contexte.newPage();
   const cdp = await contexte.newCDPSession(page);
   const brider = () => cdp.send("Emulation.setCPUThrottlingRate", { rate: taux });

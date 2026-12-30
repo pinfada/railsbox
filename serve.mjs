@@ -37,6 +37,9 @@ import {
 } from "./tools/simuler-session.mjs";
 
 const PORT = Number(process.env.PORT ?? 8080);
+// Cette machine seulement, par défaut : public/ est livré sans contrôle d'accès,
+// disques construits compris. HOST=0.0.0.0 ouvre le serveur au réseau.
+const HOST = process.env.HOST?.trim() || "127.0.0.1";
 const PUBLIC_BASE_PATH = normalizeServeBasePath(process.env.RAILSBOX_BASE_PATH);
 // Bord authentifiant simulé (RAILSBOX_SIMULER_AUTH=1). ÉTEINT PAR DÉFAUT, et
 // c'est la seule chose à retenir : hors de ce mode, pas une réponse de ce
@@ -308,9 +311,16 @@ async function handleRequest(request, response) {
   }
 }
 
-createServer(handleRequest).listen(PORT, () => {
-  const baseUrl = `http://localhost:${PORT}${PUBLIC_BASE_PATH === "/" ? "" : PUBLIC_BASE_PATH}/`;
-  console.log(`railsbox servi sur ${baseUrl} (COOP/COEP + Range actifs)`);
+const serveur = createServer(handleRequest).listen(PORT, HOST, () => {
+  const { address } = /** @type {import("node:net").AddressInfo} */ (serveur.address());
+  const local = address === "::1" || address.startsWith("127.");
+  // 0.0.0.0 et :: écoutent partout, localhost compris ; une adresse précise, non.
+  const hote = local || address === "0.0.0.0" || address === "::" ? "localhost" : HOST;
+  const baseUrl = `http://${hote}:${PORT}${PUBLIC_BASE_PATH === "/" ? "" : PUBLIC_BASE_PATH}/`;
+  console.log(
+    `railsbox servi sur ${baseUrl} (COOP/COEP + Range actifs)` +
+      (local ? "" : ` — OUVERT AU RÉSEAU, écoute sur ${address}`),
+  );
   if (SIMULATION.active) {
     console.log(
       `bord authentifiant SIMULÉ : session de ${SIMULATION.ttlMs} ms ` +

@@ -15,7 +15,11 @@
 // focus sur le déclencheur à la fermeture.
 import { MANUAL_SOURCE } from "./shared/env-detector.js";
 
-const STORAGE_KEY = "rib-env-overrides";
+// Une clé PAR SANDBOX, comme le pli du journal et le verrou d'élection : toutes
+// les démonstrations d'un compte partagent la même origine, donc `localStorage`.
+// Sous une clé commune, le secret saisi dans l'une partait dans la VM de l'autre.
+const SHARED_STORAGE_KEY = "rib-env-overrides";
+const STORAGE_KEY = `${SHARED_STORAGE_KEY}:${new URL("./", document.baseURI).pathname}`;
 
 // Ce que Tab peut atteindre à l'intérieur du panneau. Le filtre porte sur
 // `hidden` et jamais sur la géométrie (offsetParent, getBoundingClientRect) :
@@ -34,9 +38,15 @@ let instanceCount = 0;
  *   registry: ReturnType<typeof import("./shared/env-detector.js").createEnvironmentRegistry>,
  *   onApply: (variables: Record<string, string>) => Promise<void> | void,
  *   onLog?: (message: string) => void,
- * }} options
+ *   onSessionOnly?: () => Promise<void> | void,
+ * }} options `onSessionOnly` efface ce que la VM a pu garder des valeurs
  */
-export function createEnvironmentDrawer({ registry, onApply, onLog = () => {} }) {
+export function createEnvironmentDrawer({
+  registry,
+  onApply,
+  onLog = () => {},
+  onSessionOnly = () => {},
+}) {
   const elements = buildStructure();
   document.body.append(elements.overlay, elements.panel);
 
@@ -52,23 +62,26 @@ export function createEnvironmentDrawer({ registry, onApply, onLog = () => {} })
   syncActions();
 
   // Option « session seulement » (voir SECURITY.md) : décochée, les valeurs
-  // restent en mémoire pour la session et l'enregistrement local est purgé.
+  // restent en mémoire pour la session ; l'enregistrement local est purgé, et
+  // l'instantané de la VM avec lui s'il les contient.
   function persistIfAllowed() {
     if (elements.persistCheckbox.checked) {
       persist(registry);
     }
   }
-  elements.persistCheckbox.addEventListener("change", () => {
+  elements.persistCheckbox.addEventListener("change", async () => {
     if (elements.persistCheckbox.checked) {
       persist(registry);
       announce("Les valeurs seront conservées sur ce navigateur.", "neutre");
-    } else {
-      try {
-        localStorage.removeItem(STORAGE_KEY);
-      } catch {
-        // stockage indisponible : rien à purger
-      }
+      return;
+    }
+    forget(STORAGE_KEY);
+    try {
+      await onSessionOnly();
+      if (elements.persistCheckbox.checked) return; // recochée entre-temps
       announce("Valeurs en session seulement : rien ne sera conservé.", "neutre");
+    } catch (error) {
+      announce(`L'instantané de la VM n'a pas pu être effacé : ${error.message}`, "erreur");
     }
   });
 
@@ -374,6 +387,8 @@ export function createEnvironmentDrawer({ registry, onApply, onLog = () => {} })
     open: () => toggle(true),
     refresh: render,
     announce,
+    // Le visiteur accepte-t-il que ses valeurs lui survivent sur ce navigateur ?
+    keepsValues: () => elements.persistCheckbox.checked,
     // Nombre de variables détectées encore sans valeur (pour décider d'une
     // nouvelle tentative de démarrage sans inspecter le DOM du panneau).
     missingCount: () => registry.list().filter((v) => v.value === "").length,
@@ -478,7 +493,19 @@ function persist(registry) {
   }
 }
 
+/** @param {string} key */
+function forget(key) {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // stockage indisponible : rien à purger
+  }
+}
+
 function hydrateFromStorage(registry) {
+  // L'ancienne clé commune n'est ni reprise ni laissée là : rien ne dit à quelle
+  // sandbox ses valeurs appartiennent, et toutes peuvent encore les lire.
+  forget(SHARED_STORAGE_KEY);
   try {
     registry.hydrate(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}"));
   } catch {

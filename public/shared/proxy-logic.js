@@ -373,12 +373,11 @@ export function isShellClient(clientUrl, { origin, basePath = "/" }) {
 // n'accepte les commandes que sur ce port ; le canal public ne sert plus qu'à
 // l'établir.
 //
-// Ce que cela ferme : un script injecté dans la coquille ne peut plus poser de
-// pont, réécrire la configuration des artefacts, dicter des cookies ni libérer
-// des lectures retenues — il ne détient pas le port, et ne peut pas le
-// fabriquer.
+// Ce que cela ferme : un script injecté dans la coquille ne détient pas ce port.
+// Il ne peut donc plus poser de pont, réécrire la configuration des artefacts,
+// dicter des cookies ni libérer des lectures retenues depuis cette page.
 //
-// Ce que cela ne ferme pas : voir
+// Ce que cela ne ferme pas : voir SECURITY.md (« Le canal privé ») et
 // docs/decisions/0008-separation-origine-de-l-application.md.
 
 /**
@@ -527,14 +526,14 @@ export function rewriteLocation(location, self, basePath = "/") {
   return `${path}${target.search}${target.hash}`;
 }
 
-// CSP des documents applicatifs proxifiés : l'iframe est same-origin (il le
+// CSP des réponses de l'application : l'iframe est same-origin (il le
 // faut — cookies + interception SW), donc un XSS dans l'application aurait
 // sinon accès au VRAI réseau du navigateur pour exfiltrer. connect-src 'self'
 // coupe fetch/XHR/beacon vers des tiers ; form-action 'self' bloque l'envoi
 // de formulaires vers l'extérieur ; script-src reste souple ('unsafe-inline' :
 // importmap et les inline-scripts Rails en dépendent) ; img-src large (fonds
 // de carte type OSM) — canal résiduel assumé, documenté dans SECURITY.md.
-const APP_DOCUMENT_CSP = [
+const APP_CSP = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline'",
   "style-src 'self' 'unsafe-inline'",
@@ -551,7 +550,7 @@ const APP_DOCUMENT_CSP = [
  * Prépare les en-têtes d'une réponse proxifiée : réécrit Location, pose les
  * en-têtes exigés par l'isolation cross-origin (sous COEP:require-corp, un
  * document imbriqué doit lui-même les porter, et ses sous-ressources un CORP
- * explicite) et applique la CSP applicative aux navigations et réponses HTML.
+ * explicite) et applique la CSP applicative.
  *
  * La CSP est ajoutée, jamais substituée : une politique déjà posée par
  * l'application est conservée, et les deux s'appliquent alors CONJOINTEMENT
@@ -563,10 +562,9 @@ const APP_DOCUMENT_CSP = [
  * @param {Array<[string, string]> | undefined} rawHeaders
  * @param {{ origin: string, host: string }} self
  * @param {string} [basePath] racine de publication de la coquille
- * @param {boolean} [navigation] la réponse va servir de document
  * @returns {Headers}
  */
-export function prepareProxyHeaders(rawHeaders, self, basePath = "/", navigation = false) {
+export function prepareProxyHeaders(rawHeaders, self, basePath = "/") {
   const headers = new Headers(rawHeaders ?? []);
   const location = headers.get("location");
   if (location) {
@@ -574,12 +572,20 @@ export function prepareProxyHeaders(rawHeaders, self, basePath = "/", navigation
   }
   headers.set("Cross-Origin-Embedder-Policy", "require-corp");
   headers.set("Cross-Origin-Resource-Policy", "same-origin");
-  const isHtml = (headers.get("content-type") ?? "").toLowerCase().includes("text/html");
-  if (navigation || isHtml) {
-    relaxFramingHeaders(headers);
-    headers.append("Content-Security-Policy", APP_DOCUMENT_CSP);
-  }
+  poserPolitiqueApplication(headers);
   return headers;
+}
+
+/**
+ * Pose la politique sur une réponse de l'application, QUEL QUE SOIT SON TYPE.
+ * Le HTML ne suffit pas : un SVG ouvert comme document exécute ses scripts, et
+ * un worker tient sa politique de la réponse qui porte son script, jamais de la
+ * page qui le lance. Sur une image ou du JSON, l'en-tête est sans effet.
+ * @param {Headers} headers en-têtes de la réponse, modifiés en place
+ */
+export function poserPolitiqueApplication(headers) {
+  relaxFramingHeaders(headers);
+  headers.append("Content-Security-Policy", APP_CSP);
 }
 
 /**

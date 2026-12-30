@@ -71,6 +71,11 @@ const BRIDGE_ERROR_HINTS = new Map([
 ]);
 const SNAPSHOT_DB_NAME = "rib-v86-snapshots";
 const SNAPSHOT_STORE = "states";
+// Deux clés par construction. Avec ce préfixe, un instantané SANS valeur saisie
+// par le visiteur : la copie de celui qui est publié, ou un boot à froid sans
+// réparation. Sous la clé nue, tout instantané qui peut en porter, y compris
+// ceux d'avant cette distinction. « Session seulement » ne garde que le premier.
+const valuelessKey = (key) => `sans-valeur:${key}`;
 
 /**
  * @param {{
@@ -135,6 +140,7 @@ export async function bootVm({ onConsole = () => {}, config, fresh = false }) {
   return createFacade(emulator, state, onConsole, {
     snapshotKey,
     wasRestored: snapshot.state !== null,
+    hasVisitorValues: false,
     lastTransfer: assembler.lastTransfer,
     serialStats: lineAssembler.stats,
   });
@@ -184,7 +190,7 @@ async function resolveSnapshot(snapshotKey, config, onConsole) {
     onConsole(`[v86] instantané téléchargé (${formatMegabytes(state)}) — mise en cache…`);
     // Mise en cache AVANT de démarrer l'émulateur : v86 peut prendre
     // possession du buffer, et un put concurrent stockerait un tampon détaché.
-    await snapshotPut(snapshotKey, state).catch((error) =>
+    await snapshotPut(valuelessKey(snapshotKey), state).catch((error) =>
       onConsole(
         `[v86] cache local impossible (${error.message}) — re-téléchargement au prochain lancement`,
       ),
@@ -345,23 +351,42 @@ function createFacade(emulator, state, onConsole, snapshot) {
   }
 
   // Sauvegarde l'état mémoire post-boot dans IndexedDB (inutile si la VM
-  // vient elle-même d'être restaurée depuis un instantané).
-  async function persistSnapshot() {
+  // vient elle-même d'être restaurée depuis un instantané). La mémoire de la VM
+  // porte les valeurs que le visiteur lui a données : elle n'est gardée que
+  // s'il accepte qu'elles le soient.
+  async function persistSnapshot(keepsValues = () => true) {
     if (snapshot.wasRestored) {
       return "[v86] VM restaurée depuis l'instantané — pas de nouvelle sauvegarde";
     }
+    const isRefused = () => snapshot.hasVisitorValues && !keepsValues();
+    const refusal =
+      "[v86] valeurs en session seulement — instantané non conservé, prochain boot à froid";
+    if (isRefused()) {
+      await forgetVisitorValues();
+      return refusal;
+    }
     const startedAt = performance.now();
     const stateBuffer = await emulator.save_state();
-    await snapshotPut(snapshot.snapshotKey, stateBuffer);
+    const { snapshotKey, hasVisitorValues } = snapshot;
+    await snapshotPut(hasVisitorValues ? snapshotKey : valuelessKey(snapshotKey), stateBuffer);
+    // L'écriture prend des secondes : la case a pu être décochée entre-temps.
+    if (isRefused()) {
+      await forgetVisitorValues();
+      return refusal;
+    }
     const seconds = ((performance.now() - startedAt) / 1000).toFixed(1);
     const megabytes = Math.round(stateBuffer.byteLength / 1024 / 1024);
     return `[v86] instantané sauvegardé (${megabytes} Mo en ${seconds}s) — prochains boots en quelques secondes`;
   }
 
+  /** Efface tout instantané qui peut porter des valeurs saisies. */
+  const forgetVisitorValues = () => snapshotKeepOnly(valuelessKey(snapshot.snapshotKey));
+
   // Écrit les variables dans la VM puis relance le serveur applicatif. Les
   // deux trames sont acquittées, donc on sait quand l'invité a réellement
   // pris en compte la demande — pas seulement quand on l'a envoyée.
   async function applyEnvironment(variables) {
+    snapshot.hasVisitorValues = true;
     const envId = String(state.nextId++);
     const envAck = waitForAck(envId);
     emulator.serial0_send(buildEnvironmentFrame(envId, variables));
@@ -395,6 +420,7 @@ function createFacade(emulator, state, onConsole, snapshot) {
     waitUntilReady,
     applyEnvironment,
     persistSnapshot,
+    forgetVisitorValues,
     syncGuestClock,
     stopClockKeeper,
     pause,
@@ -422,11 +448,13 @@ function snapshotOpenDb() {
 
 async function snapshotGet(key) {
   const db = await snapshotOpenDb();
-  return new Promise((resolve, reject) => {
-    const request = db.transaction(SNAPSHOT_STORE).objectStore(SNAPSHOT_STORE).get(key);
-    request.onsuccess = () => resolve(request.result ?? null);
-    request.onerror = () => reject(request.error);
-  });
+  const read = (storedKey) =>
+    new Promise((resolve, reject) => {
+      const request = db.transaction(SNAPSHOT_STORE).objectStore(SNAPSHOT_STORE).get(storedKey);
+      request.onsuccess = () => resolve(request.result ?? null);
+      request.onerror = () => reject(request.error);
+    });
+  return (await read(key)) ?? read(valuelessKey(key));
 }
 
 /**
@@ -441,6 +469,24 @@ async function snapshotPut(key, buffer) {
     // Un seul instantané conservé : on purge avant d'écrire (clés = configs).
     transaction.objectStore(SNAPSHOT_STORE).clear();
     transaction.objectStore(SNAPSHOT_STORE).put(buffer, key);
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error);
+  });
+}
+
+/**
+ * @param {string} keptKey seul instantané à garder, s'il existe
+ * @returns {Promise<void>}
+ */
+async function snapshotKeepOnly(keptKey) {
+  const db = await snapshotOpenDb();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(SNAPSHOT_STORE, "readwrite");
+    const store = transaction.objectStore(SNAPSHOT_STORE);
+    const keys = store.getAllKeys();
+    keys.onsuccess = () => {
+      for (const key of keys.result) if (key !== keptKey) store.delete(key);
+    };
     transaction.oncomplete = () => resolve();
     transaction.onerror = () => reject(transaction.error);
   });

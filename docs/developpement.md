@@ -25,6 +25,17 @@ npm run test:integration  # protocole complet contre une VRAIE VM v86 sous Node
 La page hôte lit `public/disks/v86-config.json` : sans artefacts construits, elle
 le dit et s'arrête là.
 
+Le serveur n'écoute que votre machine (`127.0.0.1`) : il livre tout `public/`
+sans contrôle d'accès. Pour l'ouvrir au réseau, depuis un conteneur ou une
+machine distante :
+
+```bash
+HOST=0.0.0.0 npm start
+```
+
+Un navigateur n'accepte un Service Worker que sur `localhost` ou en HTTPS.
+Depuis une autre machine, passez par un tunnel SSH ou un frontal HTTPS.
+
 Pour prévisualiser localement une image construite pour un dépôt Pages, servez
 la coquille sous le même préfixe. Cela reproduit aussi la portée réelle du
 Service Worker et évite de tester par erreur `/app/` à la place de
